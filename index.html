@@ -6,6 +6,7 @@
 <link rel="icon" href="data:,">
 <style>
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { height: 100%; margin: 0; }
   body { font: 14px system-ui, sans-serif; display: grid; grid-template-columns: 1fr 270px; grid-template-rows: auto 1fr auto; height: 100vh; }
   header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; border-bottom: 1px solid #ccc; background: #fafafa; }
@@ -22,9 +23,12 @@
   form input, form select { width: 100%; font: inherit; }
   form h3, form .full { grid-column: 1 / -1; margin: 8px 0 0; }
   #send { width: 100%; padding: 10px; font-weight: 600; background: #1a6be0; color: #fff; border-color: #1a6be0; }
-  #list { list-style: none; padding: 0; margin: 4px 0; }
-  #list li { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px; border-bottom: 1px solid #e4e4e4; }
-  #list li button { padding: 0 6px; }
+  #seltools { position: absolute; display: flex; gap: 4px; padding: 3px; background: #fff; border: 1px solid #bbb; border-radius: 5px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+  #seltools button { padding: 2px 8px; font-size: 13px; }
+  #seltools button.danger { color: #b00; }
+  #editor { position: absolute; width: 280px; padding: 6px; background: #fff; border: 1px solid #1a6be0; border-radius: 5px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+  #editor textarea { width: 100%; font: 14px Arial, sans-serif; resize: vertical; }
+  #editor p { margin: 4px 0 0; }
   footer { grid-column: 1 / -1; padding: 4px 10px 6px; border-top: 1px solid #ccc; background: #fafafa; min-height: 2em; }
   #snapbar { display: flex; flex-wrap: wrap; gap: 2px 12px; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid #e4e4e4; font-size: 13px; }
   #snapbar label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; user-select: none; }
@@ -38,11 +42,15 @@
   <button id="openBtn" type="button">Open project…</button>
   <input id="file" type="file" accept=".lbrn2" hidden>
   <span class="sep"></span>
+  <button class="mode" data-mode="s" type="button" title="Select a dimension to move, edit or delete it">Select<kbd>S</kbd></button>
+  <span class="sep"></span>
   <button class="mode" data-mode="h" type="button">Horizontal<kbd>H</kbd></button>
   <button class="mode" data-mode="v" type="button">Vertical<kbd>V</kbd></button>
   <button class="mode" data-mode="a" type="button">Aligned<kbd>A</kbd></button>
+  <button class="mode" data-mode="g" type="button" title="Angle between two lines, or through three points">Angle<kbd>G</kbd></button>
   <button class="mode" data-mode="d" type="button">Diameter<kbd>D</kbd></button>
   <button class="mode" data-mode="r" type="button">Radius<kbd>R</kbd></button>
+  <button class="mode" data-mode="l" type="button" title="An arrow with a note">Leader<kbd>L</kbd></button>
   <button class="mode" data-mode="o" type="button">Overall size<kbd>O</kbd></button>
   <span class="sep"></span>
   <button id="undo" type="button">Undo<kbd>Ctrl+Z</kbd></button>
@@ -53,6 +61,14 @@
 
 <div id="canvasWrap">
   <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="seltools" hidden>
+    <button id="selEdit" type="button" title="Change the text (Enter, or double-click the dimension)">Edit text</button>
+    <button id="selDelete" class="danger" type="button" title="Remove this dimension (Delete)">Delete</button>
+  </div>
+  <div id="editor" hidden>
+    <textarea id="editText" rows="2" spellcheck="false"></textarea>
+    <p id="editHint" class="hint"></p>
+  </div>
   <div id="drop">Drop a .lbrn2 project here</div>
 </div>
 
@@ -61,9 +77,6 @@
     <h3>Send to LightBurn</h3>
     <p class="full hint" id="sendHint">Hold <b>Shift</b> while you click Send, and keep holding it for a moment: the dimensions then land exactly on your drawing instead of in the middle of the bed.</p>
     <button id="send" class="full" type="button">Send to LightBurn</button>
-
-    <h3>Dimensions (<span id="count">0</span>)</h3>
-    <ul id="list" class="full"></ul>
 
     <h3>Style</h3>
     <label for="layer">Layer</label><select id="layer" name="layer"></select>
@@ -79,9 +92,10 @@
   <h3>How to use</h3>
   <ol class="hint">
     <li>In LightBurn, save your project, then drop the .lbrn2 file here (or use Open project).</li>
-    <li>Choose a dimension type. Click two points, then click where the dimension line goes. Diameter and Radius: click a circle, then where the label goes. Overall size: click a part.</li>
+    <li>Choose a dimension type. Click two points, then click where the dimension line goes. Angle: click two lines (or three points), then where the arc goes. Diameter and Radius: click a circle, then where the label goes. Leader: click where the arrow points, then where the text goes, and type. Overall size: click a part.</li>
+    <li>Select (S or Esc): click a dimension, then drag its handles to move its end points, its line or its text. Double-click or Enter changes the text; Delete removes it.</li>
     <li>Points snap to the drawing: choose what with the snap bar at the bottom (End, Mid, Cen, Quad, …). The red square and its label show the snap. Hold Alt to click without snapping.</li>
-    <li>Scroll to zoom, drag to pan. Esc cancels, Ctrl+Z undoes.</li>
+    <li>Scroll to zoom, drag to pan. Esc cancels, Ctrl+Z undoes, Ctrl+Y redoes.</li>
     <li>Hold Shift and click Send.</li>
   </ol>
   <p class="hint">The dimensions use your drawing's coordinates. If you move the part in LightBurn after saving, save again and reopen it here.</p>

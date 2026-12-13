@@ -9,11 +9,16 @@ Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click th
 1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open project…**.
 2. Pick a dimension type, then click on the drawing:
    - **Horizontal (H), Vertical (V), Aligned (A):** click two points, then click where the dimension line goes. All three clicks snap (see **Snaps** below), so you can line a dimension up with another feature.
-   - **Diameter (D), Radius (R):** click a circle or round hole, then click where the label goes. A click outside the circle gives a leader with the text beside it. A click inside puts the dimension across the circle.
+   - **Diameter (D), Radius (R):** click a circle or round hole, then click where the label goes. A click outside the circle gives a leader with the text beside it. A click inside puts the dimension across the circle. The label position snaps too.
+   - **Angle (G):** click two straight lines, then click where the arc goes. The side you click on picks which of the four angles is measured (for example 45° or its supplement, 135°). For an angle through three points, start with a click away from any straight line: the vertex, then a point on each side (all three snap), then the arc.
+   - **Leader (L):** click where the arrow points, then where the text goes, and type the note. **Shift+Enter** starts a new line; **Enter** finishes.
    - **Overall size (O):** click a part. Its width and height are added, offset from the part by **Overall offset**.
-   - Diameter and Radius label positions snap too.
-   - Scroll to zoom and drag to pan. **Esc** cancels the current pick, **Ctrl+Z** undoes and **F** fits the view. Remove single dimensions with × in the list.
-3. **Hold Shift and click Send to LightBurn.** Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed.
+   - Scroll to zoom and drag to pan. **Esc** cancels the current pick (press it again to go back to Select), **Ctrl+Z** undoes, **Ctrl+Y** redoes and **F** fits the view.
+3. **Change a dimension in Select mode (S, or Esc).** Hover over a dimension and click it. Handles appear, with a small **Edit text / Delete** toolbar beside it:
+   - Drag a handle to move it: the end points (they snap), the dimension line or arc, or the text. Text moved past the end of a dimension line takes the line with it.
+   - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line.
+   - **Delete** removes it (Ctrl+Z brings it back).
+4. **Hold Shift and click Send to LightBurn.** Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed.
 
 ### Snaps
 
@@ -37,10 +42,10 @@ The dimensions use the coordinates in the saved file. If you move the part after
 
 ## What it makes
 
-- Each dimension is a **group** of lines, closed arrowheads and editable text, so you can move or delete it as one in LightBurn.
+- Each dimension is a **group** of lines, arcs, closed arrowheads and editable text, so you can move or delete it as one in LightBurn.
 - **Layer:** T1 by default, so dimensions are never cut or engraved unless you enable that layer. Any C-layer or T2 can be chosen.
 - **Style:** text 3 mm Arial, 1 decimal, 2.5 mm arrows, a 2 mm gap to the part and 1.5 mm overshoot. All of these can be changed, and the page remembers your style.
-- **Units:** mm, numbers only (`80.0`, `Ø8.0`, `R6.0`).
+- **Units:** mm, numbers only (`80.0`, `Ø8.0`, `R6.0`), and degrees for angles (`45.0°`).
 
 ## Files
 
@@ -48,7 +53,7 @@ The dimensions use the coordinates in the saved file. If you move the part after
 | --- | --- |
 | `index.html`, `app.js` | The page: loading, drawing, the snap bar, picking, hand-off. |
 | `read.js` | Reads a saved `.lbrn2` into geometry in project coordinates: rects, ellipses, polygons, paths (lines, Beziers, shared lists), groups, text outlines and bitmap frames. Finds snap points, circles and arcs; `findSnap` picks the object snap under the pointer. |
-| `tool.js` | Turns the list of dimensions (the hidden `dims` field) into the `.lbrn2` file (`makeFile`). |
+| `tool.js` | Turns the list of dimensions (the hidden `dims` field) into the `.lbrn2` file (`makeFile`), and gives each dimension's handles (`grips`, `moveGrip`). |
 | `sample-part.js` | The example part shown at start. |
 | `lib/` | The library that writes and checks `.lbrn2` files. |
 | `wrangler.jsonc`, `.assetsignore` | Hosting: Cloudflare serves the files that `.assetsignore` allows, at dimit.digitools.nz. |
@@ -61,7 +66,9 @@ Pushing to `main` deploys automatically with Cloudflare Workers Builds (deploy c
 
 ## Not yet
 
-- Angle dimensions.
+- Arc length, ordinate and rotated dimensions; centre marks.
+- Leaders with more than one bend.
+- Tolerances, prefixes and suffixes as a style (use the text, e.g. `<> ±0.1`).
 - Snapping to text outlines and bitmap frames.
 - Apparent intersections (where extended lines would meet), such as the sharp corner of a rounded rectangle.
 - Inch units, and text that doesn't fit between short extension lines (the arrows flip outside, but the text stays centred).

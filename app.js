@@ -1,24 +1,27 @@
-// The page: load a saved LightBurn project, pick dimensions on it, hand the dimensions to LightBurn.
+// The page: load a saved LightBurn project, pick dimensions on it, edit them, hand them to LightBurn.
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, FILE_NAME, makeFile, makeProject, label } from "./tool.js";
-import { readDrawing, findSnap, SNAP_KINDS, nearestCircle, nearestItem } from "./read.js";
+import { DEFAULTS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing } from "./tool.js";
+import { readDrawing, findSnap, SNAP_KINDS, nearestCircle, nearestItem, nearestLine } from "./read.js";
 import { samplePartFile } from "./sample-part.js";
 
 const $ = (id) => document.getElementById(id);
-const form = $("options"), svg = $("canvas"), statusEl = $("status");
+const form = $("options"), svg = $("canvas"), statusEl = $("status"), wrap = $("canvasWrap");
 const inLightBurn = /QtWebEngine/.test(navigator.userAgent); // LightBurn's built-in browser
 const SVGNS = "http://www.w3.org/2000/svg";
-const NAMES = { h: "Horizontal", v: "Vertical", a: "Aligned", d: "Diameter", r: "Radius", o: "Overall size" };
+const NAMES = { s: "Select", h: "Horizontal", v: "Vertical", a: "Aligned", g: "Angle", d: "Diameter", r: "Radius", l: "Leader", o: "Overall size" };
+const LINEAR = ["Click the first point.", "Click the second point.", "Click where the dimension line goes."];
 const PROMPTS = {
-  h: ["Click the first point.", "Click the second point.", "Click where the dimension line goes."],
-  v: ["Click the first point.", "Click the second point.", "Click where the dimension line goes."],
-  a: ["Click the first point.", "Click the second point.", "Click where the dimension line goes."],
+  s: ["Click a dimension to select it. Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it."],
+  h: LINEAR, v: LINEAR, a: LINEAR,
   d: ["Click a circle.", "Click where the label goes."],
   r: ["Click a circle.", "Click where the label goes."],
+  l: ["Click where the arrow points.", "Click where the text goes."],
   o: ["Click a part: its width and height are added."],
 };
+const ANGLE_LINES = ["Click a line (or a point, for a three-point angle).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured."];
+const ANGLE_POINTS = [ANGLE_LINES[0], "Click the first point the angle is measured to.", "Click the second point.", ANGLE_LINES[2]];
 
 // ---------- form ----------
 
@@ -39,7 +42,7 @@ form.addEventListener("input", (e) => {
     const { dims, ...style } = read();
     localStorage.setItem(STYLE_KEY, JSON.stringify(style));
   }
-  renderDims();
+  renderDims(); renderOverlay();
 });
 
 // ---------- object snaps (like Rhino's Osnap bar) ----------
@@ -87,14 +90,21 @@ const activeKinds = () => (snapsActive() ? SNAP_KINDS.filter((k) => snapOn[k]) :
 
 let drawing = null;          // readDrawing() result
 let dims = [];               // committed dimensions (tool.js format)
-let mode = "h";
-let picks = [];              // points (or a circle) picked so far for the dimension being made
+let mode = "s";
+let picks = [];              // what was picked so far for the dimension being made: points, { line }, or a circle
 let hover = null;            // pointer position in mm
 let snap = null;             // object snap under the pointer: { p, kind }
+let hoverLine = null;        // Angle: the line under the pointer, [a, b]
 let view = null;             // { x, y, w, h }: the SVG viewBox (y is flipped: v = -y)
+let sel = -1;                // selected dimension
+let hot = -1;                // dimension under the pointer (Select)
+let drag = null;             // dragging a handle: { i, keys, snap, moved }
+let editing = null;          // the text editor: { i, orig } for a dimension, { leader } for a new leader
+let history = [], future = []; // undo / redo: earlier and later dims, as JSON
 
 const setStatus = (msg, error = false) => { statusEl.textContent = msg; statusEl.classList.toggle("error", error); };
 const syncDims = () => { form.elements.dims.value = JSON.stringify(dims); };
+const tol = () => 10 * pxToMm();
 
 // ---------- SVG scaffolding ----------
 
@@ -105,7 +115,7 @@ const el = (tag, attrs = {}, parent) => {
   return e;
 };
 const world = el("g", { transform: "scale(1,-1)" }, svg);
-const gDrawing = el("g", {}, world), gDims = el("g", {}, world), gOverlay = el("g", {}, world);
+const gDrawing = el("g", { "pointer-events": "none" }, world), gDims = el("g", {}, world), gOverlay = el("g", { "pointer-events": "none" }, world);
 const pxToMm = () => (view ? view.w / Math.max(svg.clientWidth, 1) : 1);
 
 function setView(v) {
@@ -133,6 +143,13 @@ function toWorld(ev) {
   const p = pt.matrixTransform(world.getScreenCTM().inverse());
   return [p.x, p.y];
 }
+// a point in mm -> pixels inside the canvas box
+function toScreen(p) {
+  const pt = svg.createSVGPoint();
+  pt.x = p[0]; pt.y = p[1];
+  const q = pt.matrixTransform(world.getScreenCTM()), r = wrap.getBoundingClientRect();
+  return [q.x - r.left, q.y - r.top];
+}
 
 // ---------- drawing ----------
 
@@ -153,23 +170,32 @@ function renderDrawing() {
   }
 }
 
-// tool.js shapes -> SVG (lines, closed arrowheads, text)
+// tool.js shapes -> SVG (lines, Beziers, closed arrowheads, text). `hit`: add wide invisible
+// strokes so the pointer finds the dimension easily.
 const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-function drawShape(s, m, parent, stroke) {
+function drawShape(s, m, parent, stroke, width = 1, hit = false) {
   const t = mul(m, s.transform);
-  if (s.type === "Group") { for (const c of s.children) drawShape(c, t, parent, stroke); return; }
+  if (s.type === "Group") { for (const c of s.children) drawShape(c, t, parent, stroke, width, hit); return; }
   if (s.type === "Path") {
     const v = s.vertices.map((p) => [t[0] * p.x + t[2] * p.y + t[4], t[1] * p.x + t[3] * p.y + t[5]]);
+    const tc = (c) => [t[0] * c.x + t[2] * c.y + t[4], t[1] * c.x + t[3] * c.y + t[5]];
     const closed = s.segments.length > 2 && s.segments.at(-1).to === s.segments[0].from;
-    const d = "M" + s.segments.map((g, i) => (i ? "" : `${v[g.from][0]} ${v[g.from][1]}`) + `L${v[g.to][0]} ${v[g.to][1]}`).join("") + (closed ? "Z" : "");
-    el("path", { d, fill: closed ? stroke : "none", stroke, "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, parent);
+    const d = "M" + s.segments.map((g, i) => (i ? "" : `${v[g.from][0]} ${v[g.from][1]}`) +
+      (g.kind === "bezier" ? `C${tc(s.vertices[g.from].c0).join(" ")} ${tc(s.vertices[g.to].c1).join(" ")} ${v[g.to].join(" ")}` : `L${v[g.to][0]} ${v[g.to][1]}`)).join("") + (closed ? "Z" : "");
+    el("path", { d, fill: closed ? stroke : "none", stroke, "stroke-width": width, "vector-effect": "non-scaling-stroke" }, parent);
+    if (hit) el("path", { d, fill: "none", stroke: "transparent", "stroke-width": 12, "vector-effect": "non-scaling-stroke", "pointer-events": "stroke" }, parent);
   } else if (s.type === "Text") {
-    const tm = mul(t, [1, 0, 0, -1, 0, 0]);
+    // LightBurn puts the last line's baseline on the origin; earlier lines are above it
+    const tm = mul(t, [1, 0, 0, -1, 0, 0]), lines = s.text.split(/\r?\n/);
     const e = el("text", {
       transform: `matrix(${tm.join(" ")})`, "font-size": s.size, "font-family": s.font ?? "Arial", fill: stroke,
       "text-anchor": { left: "start", center: "middle", right: "end" }[s.alignH ?? "left"], "dominant-baseline": "alphabetic",
+      "pointer-events": hit ? "bounding-box" : "none",
     }, parent);
-    e.textContent = s.text;
+    lines.forEach((ln, i) => {
+      const ts = el("tspan", { x: 0, y: -(lines.length - 1 - i) * 1.115 * s.size }, e);
+      ts.textContent = ln || " ";
+    });
   }
 }
 function boxOfShapes(shapes) {
@@ -178,7 +204,10 @@ function boxOfShapes(shapes) {
     const t = mul(m, s.transform);
     if (s.type === "Group") s.children.forEach((c) => walk(c, t));
     else if (s.type === "Path") for (const p of s.vertices) pts.push([t[0] * p.x + t[2] * p.y + t[4], t[1] * p.x + t[3] * p.y + t[5]]);
-    else if (s.type === "Text") pts.push([t[4], t[5]]);
+    else if (s.type === "Text") { // roughly: Arial is about 0.55 × the size wide per character
+      const lines = s.text.split(/\r?\n/), w = 0.55 * s.size * Math.max(...lines.map((l) => l.length)), h = 1.115 * s.size * lines.length;
+      for (const [x, y] of [[-w, 0], [w, 0], [-w, h], [w, h]]) pts.push([t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]]);
+    }
   };
   shapes.forEach((s) => walk(s, [1, 0, 0, 1, 0, 0]));
   if (!pts.length) return null;
@@ -187,16 +216,28 @@ function boxOfShapes(shapes) {
 function safeProject(extra = []) {
   try { return makeProject({ ...read(), dims: [...dims, ...extra] }); } catch { return null; }
 }
+const valid = (list) => { try { makeProject({ ...read(), dims: list }); return true; } catch { return false; } };
 
 // The point a click would pick: the snap if there is one, else the pointer.
 const aim = () => snap?.p ?? hover;
-// Does the next click pick a point (so snaps apply)? Not when it picks a circle or a part.
-const picksPoint = () => "hva".includes(mode) || ("dr".includes(mode) && picks.length === 1);
+const angleByPoints = () => mode === "g" && picks.length > 0 && !picks[0].line;
+// Does the next click pick a point (so snaps apply)? Not when it picks a circle, a part or a line.
+function picksPoint() {
+  if (drag) return drag.snap;
+  if ("hval".includes(mode)) return true;
+  if ("dr".includes(mode)) return picks.length === 1;
+  if (mode === "g") return picks.length === 0 ? !hoverLine : angleByPoints() || picks.length === 2;
+  return false;
+}
 
 function pending() {
   if (!hover) return null;
-  if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at: aim() };
-  if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at: aim() };
+  const at = aim();
+  if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
+  if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at };
+  if (mode === "g" && !angleByPoints() && picks.length === 2) return { type: "g", l1: picks[0].line, l2: picks[1].line, at };
+  if (mode === "g" && angleByPoints() && picks.length === 3) return { type: "g", l1: [picks[0], picks[1]], l2: [picks[0], picks[2]], at };
+  if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at, txt: "Text" };
   return null;
 }
 
@@ -204,22 +245,32 @@ function renderDims() {
   gDims.replaceChildren();
   let p;
   try { p = makeProject(read()); } catch (err) { setStatus(err.message, true); return; }
-  for (const s of p.shapes) drawShape(s, [1, 0, 0, 1, 0, 0], gDims, "#1a6be0");
-  const pend = pending();
+  p.shapes.forEach((s, i) => {
+    const g = el("g", { "data-i": i, class: "dim" }, gDims);
+    drawShape(s, [1, 0, 0, 1, 0, 0], g, i === sel ? "#d81b60" : "#1a6be0", i === hot || i === sel ? 2 : 1, mode === "s");
+  });
+  const pend = editing?.leader ?? pending();
   if (pend) { const q = safeProject([pend]); if (q) drawShape(q.shapes.at(-1), [1, 0, 0, 1, 0, 0], gDims, "#e07b00"); }
-  renderList();
 }
 
 function renderOverlay() {
   gOverlay.replaceChildren();
   const k = pxToMm();
-  const mark = (p, colourName, size = 5) => el("rect", { x: p[0] - size * k, y: p[1] - size * k, width: 2 * size * k, height: 2 * size * k, fill: "none", stroke: colourName, "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }, gOverlay);
-  if ("hva".includes(mode)) {
+  const mark = (p, colourName, size = 5, fill = "none") => el("rect", { x: p[0] - size * k, y: p[1] - size * k, width: 2 * size * k, height: 2 * size * k, fill, stroke: colourName, "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }, gOverlay);
+  const dash = (a, b) => el("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
+  const thick = (l) => el("line", { x1: l[0][0], y1: l[0][1], x2: l[1][0], y2: l[1][1], stroke: "#e07b00", "stroke-width": 4, opacity: 0.6, "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }, gOverlay);
+  if ("hval".includes(mode)) {
     for (const p of picks) mark(p, "#e07b00", 3);
-    if (picks.length === 1 && hover) {
-      const to = aim();
-      el("line", { x1: picks[0][0], y1: picks[0][1], x2: to[0], y2: to[1], stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
-    }
+    if (picks.length === 1 && hover && mode !== "l") dash(picks[0], aim());
+  }
+  if (mode === "g") {
+    for (const p of picks) if (p.line) thick(p.line); else mark(p, "#e07b00", 3);
+    if (hoverLine && !angleByPoints() && picks.length < 2) thick(hoverLine);
+    if (angleByPoints() && hover && picks.length < 3) dash(picks[0], aim());
+    if (angleByPoints() && picks.length >= 2) dash(picks[0], picks[1]);
+  }
+  if (sel >= 0 && mode === "s" && !editing) {
+    try { for (const g of grips(read(), sel)) mark(g.p, "#d81b60", 4, "#fff"); } catch { /* invalid style: nothing to show */ }
   }
   if (snap) {
     mark(snap.p, "#d00");
@@ -228,114 +279,296 @@ function renderOverlay() {
     t.textContent = SNAP_LABELS[snap.kind];
   }
   if ("dr".includes(mode) && hover && drawing) {
-    const c = picks[0] ?? nearestCircle(drawing, hover, 10 * k);
+    const c = picks[0] ?? nearestCircle(drawing, hover, tol());
     if (c) el("circle", { cx: c.c[0], cy: c.c[1], r: c.r, fill: "none", stroke: "#e07b00", "stroke-width": 3, opacity: 0.6, "vector-effect": "non-scaling-stroke" }, gOverlay);
   }
   if (mode === "o" && hover && drawing) {
-    const it = nearestItem(drawing, hover, 10 * k);
+    const it = nearestItem(drawing, hover, tol());
     if (it) el("rect", { x: it.box[0], y: it.box[1], width: it.box[2] - it.box[0], height: it.box[3] - it.box[1], fill: "rgba(224,123,0,.08)", stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
   }
+  placeToolbar();
 }
 
-function renderList() {
-  const list = $("list");
-  list.replaceChildren();
-  const decimals = Number(form.elements.decimals.value) || 0;
-  dims.forEach((d, i) => {
-    const li = document.createElement("li");
-    li.append(`${i + 1}. ${NAMES[d.type]}  ${safeLabel(d, decimals)}`);
-    const x = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "Remove" });
-    x.addEventListener("click", () => { dims.splice(i, 1); changed(); });
-    li.append(x);
-    list.append(li);
-  });
-  $("count").textContent = dims.length;
+// ---------- the selected dimension: toolbar, text editor ----------
+
+const toolbar = $("seltools"), editor = $("editor"), editBox = $("editText");
+function placeToolbar() {
+  const g = sel >= 0 && mode === "s" && !editing && !drag && gDims.querySelector(`[data-i="${sel}"]`);
+  toolbar.hidden = !g;
+  if (!g) return;
+  const r = g.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+  const x = Math.min(Math.max(r.right - w.left + 6, 4), w.width - toolbar.offsetWidth - 4);
+  const y = Math.min(Math.max(r.top - w.top - toolbar.offsetHeight - 6, 4), w.height - toolbar.offsetHeight - 4);
+  toolbar.style.left = `${x}px`; toolbar.style.top = `${y}px`;
 }
-const safeLabel = (d, decimals) => { try { return label(d, Math.min(Math.max(Math.round(decimals), 0), 4)); } catch { return ""; } };
+function select(i) {
+  sel = i;
+  renderDims(); renderOverlay();
+  if (i >= 0) setStatus(`Selected: ${NAMES[dims[i].type]}. Drag a handle to move it; double-click or Enter to change its text; Delete removes it.`);
+  else prompt();
+}
+function removeSelected() {
+  if (sel < 0) return;
+  const next = dims.filter((_, j) => j !== sel);
+  sel = -1; hot = -1;
+  commit(next);
+  setStatus("Dimension removed. Ctrl+Z brings it back.");
+}
+$("selEdit").addEventListener("click", () => openEditor(sel));
+$("selDelete").addEventListener("click", removeSelected);
+
+// The editor sits over the dimension's text. For a measured dimension it starts as "<>", which
+// stands for the measurement. Enter applies, Shift+Enter starts a new line, Esc cancels.
+function openEditor(i, leader = null) {
+  if (i < 0 && !leader) return;
+  const d = leader ?? dims[i];
+  editing = leader ? { leader } : { i, orig: structuredClone(d) };
+  const g = leader ? null : gDims.querySelector(`[data-i="${i}"] text`);
+  const w = wrap.getBoundingClientRect();
+  let x, y;
+  if (g) { const r = g.getBoundingClientRect(); x = r.left - w.left; y = r.bottom - w.top + 4; }
+  else [x, y] = toScreen(leader.at).map((v, j) => v + (j ? 10 : 6));
+  editBox.value = leader ? "" : d.txt ?? "<>";
+  $("editHint").textContent = leader
+    ? "Type the leader's text. Enter applies, Shift+Enter starts a new line, Esc cancels."
+    : "<> is the measured value; type around it (e.g. 4× <> THRU) or replace it. Enter applies, Shift+Enter: new line, Esc cancels.";
+  editor.hidden = false;
+  editor.style.left = `${Math.min(Math.max(x, 4), w.width - editor.offsetWidth - 4)}px`;
+  editor.style.top = `${Math.min(Math.max(y, 4), w.height - editor.offsetHeight - 4)}px`;
+  editBox.focus(); editBox.select();
+  renderDims(); renderOverlay();
+}
+function closeEditor(apply) {
+  if (!editing) return;
+  const ed = editing; editing = null; editor.hidden = true;
+  const txt = editBox.value.replace(/\s+$/, "");
+  if (ed.leader) {
+    if (apply && txt.trim()) { commit([...dims, { ...ed.leader, txt }]); setStatus("Leader added."); }
+    else { renderDims(); renderOverlay(); prompt(); }
+    return;
+  }
+  dims[ed.i] = ed.orig; // undo the live preview, then commit properly
+  if (apply) {
+    const d = structuredClone(ed.orig);
+    if (txt.trim() && txt !== "<>") d.txt = txt; else if (d.type === "l") return changed(); else delete d.txt;
+    if (JSON.stringify(d) !== JSON.stringify(ed.orig)) commit(dims.map((x, j) => (j === ed.i ? d : x)));
+    else changed();
+  } else changed();
+}
+editBox.addEventListener("input", () => {
+  if (!editing) return;
+  const txt = editBox.value;
+  if (editing.leader) editing.leader.txt = txt.trim() ? txt : "Text";
+  else {
+    const d = structuredClone(editing.orig);
+    if (txt.trim() && txt !== "<>") d.txt = txt; else if (d.type !== "l") delete d.txt;
+    dims[editing.i] = d; syncDims();
+  }
+  renderDims();
+});
+editBox.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); closeEditor(true); }
+  else if (e.key === "Escape") { e.preventDefault(); closeEditor(false); }
+  e.stopPropagation();
+});
+editBox.addEventListener("blur", () => closeEditor(true));
+
+// ---------- changes and undo ----------
 
 function changed() { syncDims(); renderDims(); renderOverlay(); }
-function prompt() { setStatus(`${NAMES[mode]}: ${PROMPTS[mode][Math.min(picks.length, PROMPTS[mode].length - 1)]}`); }
+function commit(next) {
+  history.push(JSON.stringify(dims)); future = [];
+  if (history.length > 200) history.shift();
+  dims = next;
+  if (sel >= dims.length) sel = -1;
+  changed();
+}
+function undo() {
+  if (picks.length) { picks.pop(); prompt(); refreshSnap(); return; }
+  if (!history.length) return setStatus("Nothing to undo.");
+  future.push(JSON.stringify(dims)); dims = JSON.parse(history.pop());
+  if (sel >= dims.length) sel = -1;
+  changed(); setStatus("Undone. Ctrl+Y redoes.");
+}
+function redo() {
+  if (!future.length) return setStatus("Nothing to redo.");
+  history.push(JSON.stringify(dims)); dims = JSON.parse(future.pop());
+  if (sel >= dims.length) sel = -1;
+  changed(); setStatus("Redone.");
+}
+
+function prompt() {
+  const list = mode === "g" ? (angleByPoints() ? ANGLE_POINTS : ANGLE_LINES) : PROMPTS[mode];
+  setStatus(`${NAMES[mode]}: ${list[Math.min(picks.length, list.length - 1)]}${mode === "s" ? "" : " Esc: back to Select."}`);
+}
 
 // ---------- modes and picking ----------
 
 function setMode(m) {
-  mode = m; picks = [];
+  if (editing) closeEditor(true);
+  mode = m; picks = []; hot = -1;
+  if (m !== "s") sel = -1;
   for (const b of document.querySelectorAll("button.mode")) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
+  svg.style.cursor = m === "s" ? "default" : "crosshair";
   prompt(); refreshSnap();
 }
 for (const b of document.querySelectorAll("button.mode")) b.addEventListener("click", () => setMode(b.dataset.mode));
 
+const samePoint = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
+
 function click(p) {
-  const k = pxToMm();
   updateSnap(p);
-  if (picksPoint()) p = snap?.p ?? p;
+  if (picksPoint()) p = [...(snap?.p ?? p)];
   if ("hva".includes(mode)) {
-    const q = p;
     if (picks.length < 2) {
-      if (picks.length === 1 && Math.hypot(q[0] - picks[0][0], q[1] - picks[0][1]) < 1e-6) return setStatus("That's the same point. Click a different one.", true);
+      if (picks.length === 1 && samePoint(p, picks[0])) return setStatus("That's the same point. Click a different one.", true);
       if (picks.length === 1 && mode !== "a") {
-        const along = mode === "h" ? Math.abs(q[0] - picks[0][0]) : Math.abs(q[1] - picks[0][1]);
+        const along = mode === "h" ? Math.abs(p[0] - picks[0][0]) : Math.abs(p[1] - picks[0][1]);
         if (along < 1e-6) return setStatus(`Those points are level, so the ${NAMES[mode].toLowerCase()} distance is 0. Pick another point, or use Aligned.`, true);
       }
-      picks.push([...q]);
+      picks.push(p);
     } else {
-      dims.push({ type: mode, p1: picks[0], p2: picks[1], at: [...p] });
+      const d = { type: mode, p1: picks[0], p2: picks[1], at: p };
       picks = [];
-      changed();
+      commit([...dims, d]);
     }
   } else if ("dr".includes(mode)) {
     if (!picks.length) {
-      const c = drawing && nearestCircle(drawing, p, 10 * k);
+      const c = drawing && nearestCircle(drawing, p, tol());
       if (!c) return setStatus("No circle there. Click on (or inside) a round hole or circle.", true);
       picks.push(c);
     } else {
-      dims.push({ type: mode, c: picks[0].c, r: picks[0].r, at: [...p] });
+      const d = { type: mode, c: picks[0].c, r: picks[0].r, at: p };
       picks = [];
-      changed();
+      commit([...dims, d]);
+    }
+  } else if (mode === "g") {
+    if (!picks.length) {
+      const line = drawing && nearestLine(drawing, p, tol());
+      picks.push(line ? { line } : p);
+    } else if (!angleByPoints() && picks.length === 1) {
+      const line = drawing && nearestLine(drawing, p, tol());
+      if (!line) return setStatus("No straight line there. Click a straight edge.", true);
+      if (!crossing(picks[0].line, line)) return setStatus("Those lines are parallel, so they make no angle. Click another line.", true);
+      picks.push({ line });
+    } else if (angleByPoints() && picks.length < 3) {
+      if (picks.some((q) => samePoint(q, p))) return setStatus("That point was picked already. Click a different one.", true);
+      if (picks.length === 2 && !crossing([picks[0], picks[1]], [picks[0], p])) return setStatus("That point is in line with the others, so there's no angle. Click another point.", true);
+      picks.push(p);
+    } else {
+      const d = angleByPoints()
+        ? { type: "g", l1: [picks[0], picks[1]], l2: [picks[0], picks[2]], at: p }
+        : { type: "g", l1: picks[0].line, l2: picks[1].line, at: p };
+      picks = [];
+      commit([...dims, d]);
+    }
+  } else if (mode === "l") {
+    if (!picks.length) picks.push(p);
+    else {
+      const leader = { type: "l", p: picks[0], at: p, txt: "Text" };
+      picks = [];
+      snap = null;
+      openEditor(-1, leader);
+      return;
     }
   } else if (mode === "o") {
-    const it = drawing && nearestItem(drawing, p, 10 * k);
+    const it = drawing && nearestItem(drawing, p, tol());
     if (!it) return setStatus("No part there. Click on a shape's outline.", true);
     const off = Number(form.elements.offset.value) || 0;
     const [x0, y0, x1, y1] = it.box;
-    dims.push({ type: "h", p1: [x0, y0], p2: [x1, y0], at: [(x0 + x1) / 2, y0 - off] });
-    dims.push({ type: "v", p1: [x0, y0], p2: [x0, y1], at: [x0 - off, (y0 + y1) / 2] });
-    changed();
+    commit([...dims,
+      { type: "h", p1: [x0, y0], p2: [x1, y0], at: [(x0 + x1) / 2, y0 - off] },
+      { type: "v", p1: [x0, y0], p2: [x0, y1], at: [x0 - off, (y0 + y1) / 2] }]);
   }
   prompt(); refreshSnap();
 }
 
 function updateSnap(p) {
+  hoverLine = mode === "g" && p && drawing && picks.length < 2 && !angleByPoints() && !drag ? nearestLine(drawing, p, tol()) : null;
   const on = activeKinds();
-  snap = drawing && p && picksPoint() && on.length
-    ? findSnap(drawing, p, 10 * pxToMm(), { on, from: "hva".includes(mode) && picks.length === 1 ? picks[0] : null })
-    : null;
+  const from = drag ? null : ("hva".includes(mode) && picks.length === 1) || (angleByPoints() && picks.length < 3) ? picks[0] : null;
+  snap = drawing && p && picksPoint() && on.length ? findSnap(drawing, p, tol(), { on, from }) : null;
 }
 function refreshSnap() { updateSnap(hover); renderDims(); renderOverlay(); }
 
-// pointer: a click picks, a drag pans, the wheel zooms
+// The dimension under the pointer (Select), from the SVG's own hit test.
+function dimAt(e) {
+  const t = document.elementFromPoint(e.clientX, e.clientY)?.closest?.("[data-i]");
+  return t && gDims.contains(t) ? Number(t.dataset.i) : -1;
+}
+// The handle of the selected dimension under the pointer.
+function gripAt(p) {
+  if (sel < 0) return null;
+  let best = null, bestD = 7 * pxToMm();
+  try {
+    for (const g of grips(read(), sel)) { const d = Math.hypot(g.p[0] - p[0], g.p[1] - p[1]); if (d <= bestD) { bestD = d; best = g; } }
+  } catch { return null; }
+  return best;
+}
+
+// pointer: a click picks (or selects), a drag pans (or moves a handle), the wheel zooms
 let down = null;
 svg.addEventListener("pointerdown", (e) => {
+  if (editing) return;
   down = { x: e.clientX, y: e.clientY, view: { ...view }, panning: e.button !== 0, button: e.button };
   svg.setPointerCapture(e.pointerId);
   if (e.button === 1) e.preventDefault();
+  if (e.button === 0 && mode === "s") {
+    const g = gripAt(toWorld(e));
+    if (g) { drag = { i: sel, keys: g.keys, snap: g.snap, moved: false, before: JSON.stringify(dims) }; down = null; }
+  }
 });
 svg.addEventListener("pointermove", (e) => {
+  altHeld = e.altKey;
+  if (drag) {
+    hover = toWorld(e);
+    updateSnap(hover);
+    const p = drag.snap ? aim() : hover;
+    try {
+      const d = moveGrip(read(), drag.i, drag.keys, p), next = dims.map((x, j) => (j === drag.i ? d : x));
+      if (valid(next)) { dims = next; drag.moved = true; syncDims(); }
+    } catch { /* keep the last good position */ }
+    renderDims(); renderOverlay();
+    return;
+  }
   if (down) {
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     if (!down.panning && Math.hypot(dx, dy) > 4) down.panning = true;
     if (down.panning) { const k = pxToMm(); setView({ ...down.view, x: down.view.x - dx * k, y: down.view.y - dy * k }); return; }
   }
   hover = toWorld(e);
-  altHeld = e.altKey;
+  if (mode === "s" && !editing) {
+    const h = gripAt(hover) ? sel : dimAt(e);
+    svg.style.cursor = gripAt(hover) ? "move" : h >= 0 ? "pointer" : "default";
+    if (h !== hot) { hot = h; renderDims(); }
+    renderOverlay();
+    return;
+  }
   updateSnap(hover);
   renderDims(); renderOverlay();
 });
+// Double-clicks are found here, not with "dblclick": every click redraws the dimensions, so the
+// browser sees two different elements and sends no dblclick.
+let lastTap = null;
+function tap(e, i) {
+  const now = performance.now(), dbl = lastTap && now - lastTap.t < 450 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 6 && lastTap.i === i;
+  lastTap = dbl ? null : { t: now, x: e.clientX, y: e.clientY, i };
+  if (dbl && i >= 0) { sel = i; openEditor(i); } else select(i);
+}
 svg.addEventListener("pointerup", (e) => {
-  if (down && !down.panning && down.button === 0) click(toWorld(e));
+  if (drag) {
+    const d = drag; drag = null; snap = null;
+    if (d.moved) { history.push(d.before); future = []; lastTap = null; changed(); }
+    else tap(e, d.i); // pressed a handle without moving: a click on the dimension
+    return;
+  }
+  if (down && !down.panning && down.button === 0) {
+    if (mode === "s") tap(e, dimAt(e));
+    else click(toWorld(e));
+  }
   down = null;
 });
-svg.addEventListener("pointerleave", () => { hover = null; snap = null; renderDims(); renderOverlay(); });
+svg.addEventListener("pointerleave", () => { if (drag) return; hover = null; snap = null; hoverLine = null; if (hot >= 0) hot = -1; renderDims(); renderOverlay(); });
 svg.addEventListener("contextmenu", (e) => e.preventDefault());
 svg.addEventListener("wheel", (e) => {
   e.preventDefault();
@@ -344,9 +577,8 @@ svg.addEventListener("wheel", (e) => {
 }, { passive: false });
 new ResizeObserver(() => { if (view) { const a = svg.clientWidth / Math.max(svg.clientHeight, 1); setView({ ...view, h: view.w / a }); } }).observe(svg);
 
-function undo() { if (picks.length) picks.pop(); else if (dims.length) { dims.pop(); syncDims(); } prompt(); refreshSnap(); }
 $("undo").addEventListener("click", undo);
-$("clear").addEventListener("click", () => { if (!dims.length || confirm("Remove all dimensions?")) { dims = []; picks = []; changed(); prompt(); } });
+$("clear").addEventListener("click", () => { if (dims.length && confirm("Remove all dimensions?")) { picks = []; sel = -1; commit([]); prompt(); } });
 $("fit").addEventListener("click", fit);
 for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => {
   if (e.key !== "Alt" || altHeld === (type === "keydown")) return;
@@ -356,11 +588,17 @@ for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => 
 window.addEventListener("blur", () => { if (altHeld) { altHeld = false; refreshSnap(); } });
 document.addEventListener("keydown", (e) => {
   if (e.target.closest?.("input, select, textarea")) return;
-  if (e.key === "Escape") { picks = []; prompt(); refreshSnap(); }
-  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
+  const key = e.key.toLowerCase();
+  if (e.key === "Escape") {
+    if (picks.length) { picks = []; prompt(); refreshSnap(); }
+    else if (mode !== "s") setMode("s");
+    else select(-1);
+  } else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if ((e.ctrlKey || e.metaKey) && key === "y") { e.preventDefault(); redo(); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && mode === "s" && sel >= 0) { e.preventDefault(); removeSelected(); }
+  else if (e.key === "Enter" && mode === "s" && sel >= 0) { e.preventDefault(); openEditor(sel); }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-    const k = e.key.toLowerCase();
-    if (NAMES[k]) setMode(k); else if (k === "f") fit();
+    if (NAMES[key]) setMode(key); else if (key === "f") fit();
   }
 });
 
@@ -370,14 +608,15 @@ function load(text, name) {
   let d;
   try { d = readDrawing(text); } catch (err) { setStatus(`${name}: ${err.message}`, true); return; }
   if (!d.items.length) { setStatus(`${name}: no shapes found.`, true); return; }
-  drawing = d; dims = []; picks = [];
+  if (editing) closeEditor(false);
+  drawing = d; dims = []; picks = []; sel = -1; hot = -1; history = []; future = [];
   $("fileName").textContent = name;
   renderDrawing(); syncDims(); fit(); renderDims();
   const notes = [];
   const sk = Object.entries(d.skipped).map(([t, n]) => `${n} × ${t}`);
   if (sk.length) notes.push(`not shown: ${sk.join(", ")}`);
   if (d.mirrored) notes.push("this project is mirrored (MirrorX/MirrorY): check that the dimensions line up");
-  setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}. ${PROMPTS[mode][0]}`, notes.length > 0);
+  setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}. Choose a dimension type above.`, notes.length > 0);
 }
 async function loadFile(f) {
   if (!f) return;
@@ -421,6 +660,6 @@ $("send").addEventListener("click", (e) => {
 dims = JSON.parse(DEFAULTS.dims);
 drawing = readDrawing(samplePartFile());
 $("fileName").textContent = "Example part. Open your own saved project to start.";
-renderDrawing(); syncDims(); renderDims(); setMode("h");
+renderDrawing(); syncDims(); renderDims(); setMode("s");
 requestAnimationFrame(fit);
-setStatus("Ready. Open a saved LightBurn project (or drop it here), or try the example.");
+setStatus("Ready. Open a saved LightBurn project (or drop it here), or try the example. Pick a dimension type above, or click a dimension to edit it.");

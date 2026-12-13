@@ -452,6 +452,20 @@ export function nearestCircle(drawing, p, tol) {
   return best;
 }
 
+/** The straight segment nearest p (within tol), as [a, b]; null if none. Text outlines don't count. */
+export function nearestLine(drawing, p, tol) {
+  let best = null, bestD = tol;
+  for (const it of drawing.items) {
+    if (p[0] < it.box[0] - tol || p[0] > it.box[2] + tol || p[1] < it.box[1] - tol || p[1] > it.box[3] + tol) continue;
+    for (const s of it.segs) {
+      if (s.c0 || dist2(s.a, s.b) < 1e-12) continue;
+      const d = distToSegment(p, s.a, s.b);
+      if (d <= bestD) { bestD = d; best = [s.a, s.b]; }
+    }
+  }
+  return best;
+}
+
 /** The top-level item whose outline is nearest p (within tol), else the smallest whose box contains p. */
 export function nearestItem(drawing, p, tol) {
   let best = null, bestD = tol;

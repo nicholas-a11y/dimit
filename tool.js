@@ -1,7 +1,7 @@
 // The tool itself: options in, .lbrn2 text out. No DOM, so it runs in Node too.
 //
-// A list of dimensions (options.dims, JSON) becomes lines, arrowheads and editable text, all in
-// project coordinates, so that an import with Shift held puts them exactly on the user's drawing.
+// A list of dimensions (options.dims, JSON) becomes lines, arcs, arrowheads and editable text, all
+// in project coordinates, so that an import with Shift held puts them exactly on the user's drawing.
 // Each dimension is its own group, to move or delete as one in LightBurn.
 //
 // Dimension kinds (points are [x, y] in mm, y up):
@@ -9,8 +9,18 @@
 //                                          the dimension line passes through `at`
 //   { type: "d" | "r", c, r, at }          diameter or radius of the circle (c, r); the leader
 //                                          points towards `at` (outside the circle: text there)
+//   { type: "g", l1: [a, b], l2: [a, b], at }
+//                                          angle between the lines through l1 and l2; the arc
+//                                          passes through `at`, in the one of the four angles
+//                                          that contains it. Three points (vertex c, p1, p2):
+//                                          l1 = [c, p1], l2 = [c, p2].
+//   { type: "l", p, at, txt }              leader: an arrow at p, text at `at`
+// Optional on every kind:
+//   txt  the text instead of the measurement; "<>" in it stands for the measurement. Line breaks
+//        make several lines.
+//   to   [dx, dy]: the text moved by this much from its usual place (h, v, a, g)
 
-import { group, layer, polyline, project, text } from "./lib/build.js";
+import { group, layer, pathFrom, polyline, project, text } from "./lib/build.js";
 import { toLbrn2 } from "./lib/write.js";
 import { validate } from "./lib/validate.js";
 
@@ -23,6 +33,8 @@ export const SAMPLE_DIMS = [
   { type: "d", c: [75, 110], r: 4, at: [62, 134] },
   { type: "r", c: [125, 90], r: 6, at: [150, 70] },
   { type: "a", p1: [95, 95], p2: [115, 115], at: [96, 123] },
+  { type: "g", l1: [[95, 95], [115, 95]], l2: [[95, 95], [115, 115]], at: [109, 99] },
+  { type: "l", p: [140, 118], at: [148, 128], txt: "Break sharp edges" },
 ];
 
 export const DEFAULTS = {
@@ -41,10 +53,25 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
 const mulv = (a, k) => [a[0] * k, a[1] * k];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
 const len = (a) => Math.hypot(a[0], a[1]);
 const unit = (a) => { const l = len(a); return l ? [a[0] / l, a[1] / l] : [1, 0]; };
 const perp = (a) => [-a[1], a[0]];
+const polar = (c, r, a) => [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
 const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+const isLine = (l) => Array.isArray(l) && l.length === 2 && l.every(isPoint) && len(sub(l[1], l[0])) > 1e-9;
+// angle in (-π, π]
+const norm = (a) => { a %= 2 * Math.PI; if (a <= -Math.PI) a += 2 * Math.PI; else if (a > Math.PI) a -= 2 * Math.PI; return a; };
+
+// Capitals are about 0.72 × the font size tall (Arial); lines are 1.115 × the size apart.
+const CAP = 0.72, LINE = 1.115, CHAR_W = 0.55;
+
+/** Where the lines through l1 and l2 cross; null if they're parallel. */
+export function crossing(l1, l2) {
+  const d1 = sub(l1[1], l1[0]), d2 = sub(l2[1], l2[0]), den = cross(d1, d2);
+  if (Math.abs(den) < 1e-9 * len(d1) * len(d2)) return null;
+  return add(l1[0], mulv(d1, cross(sub(l2[0], l1[0]), d2) / den));
+}
 
 function check(o) {
   const n = (k, min, max) => {
@@ -68,7 +95,15 @@ function check(o) {
       if (len(sub(d.p2, d.p1)) < 1e-9) throw bad("its two points are the same");
     } else if (["d", "r"].includes(d?.type)) {
       if (!isPoint(d.c) || !isPoint(d.at) || !(Number(d.r) > 0)) throw bad("needs a centre c, a radius r > 0 and a point at");
+    } else if (d?.type === "g") {
+      if (!isLine(d.l1) || !isLine(d.l2) || !isPoint(d.at)) throw bad("needs two lines l1 and l2 (each two different points) and a point at");
+      if (!crossing(d.l1, d.l2)) throw bad("its two lines are parallel, so there's no angle");
+    } else if (d?.type === "l") {
+      if (!isPoint(d.p) || !isPoint(d.at)) throw bad("needs points p and at");
+      if (typeof d.txt !== "string" || !d.txt.trim()) throw bad("a leader needs text");
     } else throw bad(`unknown type ${JSON.stringify(d?.type)}`);
+    if (d.txt !== undefined && (typeof d.txt !== "string" || d.txt.length > 500)) throw bad("txt must be text (at most 500 characters)");
+    if (d.to !== undefined && !isPoint(d.to)) throw bad("to must be a point [dx, dy]");
   });
   const font = String(o.font ?? "").trim();
   if (!font) throw new Error("font can't be empty");
@@ -84,27 +119,70 @@ export const format = (v, decimals) => {
   return /^-0(\.0*)?$/.test(s) ? s.slice(1) : s;
 };
 
-/** The value a dimension measures. */
+// The angle an angular dimension shows: the rays s1, s2 from the crossing c that bound the one of
+// the four angles containing `at`, the start angle a1 and the signed sweep from s1 to s2.
+function angleParts(d) {
+  const c = crossing(d.l1, d.l2);
+  const u1 = unit(sub(d.l1[1], d.l1[0])), u2 = unit(sub(d.l2[1], d.l2[0]));
+  const w = sub(d.at, c), wa = Math.atan2(w[1], w[0]);
+  let first = null;
+  for (const s1 of [u1, mulv(u1, -1)]) for (const s2 of [u2, mulv(u2, -1)]) {
+    const a1 = Math.atan2(s1[1], s1[0]), sweep = norm(Math.atan2(s2[1], s2[0]) - a1), rel = norm(wa - a1);
+    const g = { c, s1, s2, a1, sweep, R: len(w) };
+    first ??= g;
+    if (sweep >= 0 ? rel >= -1e-9 && rel <= sweep + 1e-9 : rel <= 1e-9 && rel >= sweep - 1e-9) return g;
+  }
+  return first;
+}
+
+/** The value a dimension measures (degrees for an angle). */
 export function measure(d) {
   if (d.type === "d") return 2 * d.r;
   if (d.type === "r") return d.r;
+  if (d.type === "g") return (Math.abs(angleParts(d).sweep) * 180) / Math.PI;
+  if (d.type === "l") return NaN;
   const u = d.type === "h" ? [1, 0] : d.type === "v" ? [0, 1] : unit(sub(d.p2, d.p1));
   return Math.abs(dot(sub(d.p2, d.p1), u));
 }
 
-/** The label of a dimension: the value, with Ø or R for circles. */
-export const label = (d, decimals) => (d.type === "d" ? "Ø" : d.type === "r" ? "R" : "") + format(measure(d), decimals);
+/** The measurement as shown: the value, with Ø, R or °. Empty for a leader. */
+export const value = (d, decimals) =>
+  d.type === "l" ? "" : (d.type === "d" ? "Ø" : d.type === "r" ? "R" : "") + format(measure(d), decimals) + (d.type === "g" ? "°" : "");
 
-// Text whose reading direction is `dir`, kept readable (never upside down), its baseline `lift` mm
-// above the point p on the side the text's "up" points to. Capitals of size s: centred on p if lift
-// is -0.36 s (LightBurn places Av="2" text by its baseline).
-function label_(o, p, dir, str, lift, alignH = "center") {
+/** The text of a dimension: its own text (with <> replaced by the measurement), or the measurement. */
+export const label = (d, decimals) => (typeof d.txt === "string" && d.txt !== "" ? d.txt.replaceAll("<>", value(d, decimals)) : value(d, decimals));
+
+const linesOf = (str) => str.split(/\r?\n/);
+
+// Text whose reading direction is `dir`, kept readable (never upside down), on the side of p that
+// `away` points to (default: the text's "up"), `gap` mm clear of p. Several lines grow away from p.
+// Returns the shape and the centre of the text block.
+function label_(o, p, dir, str, gap, away = null) {
   let a = (Math.atan2(dir[1], dir[0]) * 180) / Math.PI;
   if (a > 90.001) a -= 180; else if (a <= -89.999) a += 180;
   const r = (a * Math.PI) / 180, up = [-Math.sin(r), Math.cos(r)];
+  const h = o.textSize, n = linesOf(str).length, block = CAP * h + (n - 1) * LINE * h;
+  // LightBurn puts the last line's baseline on the origin (Av="2"); earlier lines go above it
+  const below = away && dot(up, away) < 0;
+  const lift = below ? -gap - block : gap;
   const q = add(p, mulv(up, lift));
-  return text({ layer: o.layer, x: q[0], y: q[1], text: str, size: o.textSize, font: o.font, alignH, alignV: "baseline", rotation: Math.abs(a) < 1e-9 ? 0 : a });
+  return {
+    shape: text({ layer: o.layer, x: q[0], y: q[1], text: str, size: h, font: o.font, alignH: "center", alignV: "baseline", rotation: Math.abs(a) < 1e-9 ? 0 : a }),
+    centre: add(q, mulv(up, block / 2)),
+  };
 }
+
+// Horizontal text beside the end of a shoulder line, its lines centred on it vertically.
+function sideText(o, at, side, str) {
+  const h = o.textSize, n = linesOf(str).length;
+  const shoulder = add(at, [side * h, 0]);
+  const y = shoulder[1] - 0.36 * h - ((n - 1) * LINE * h) / 2;
+  return {
+    shoulder,
+    shape: text({ layer: o.layer, x: shoulder[0] + side * 0.5, y, text: str, size: h, font: o.font, alignH: side > 0 ? "left" : "right", alignV: "baseline" }),
+  };
+}
+const textWidth = (o, str) => CHAR_W * o.textSize * Math.max(...linesOf(str).map((l) => l.length));
 
 // A filled-looking arrowhead: a closed triangle with its tip at `tip`, pointing along `dir`.
 function arrowhead(o, tip, dir) {
@@ -113,6 +191,23 @@ function arrowhead(o, tip, dir) {
   return polyline({ layer: o.layer, points: [tip, add(b, side), sub(b, side)], closed: true });
 }
 const line = (o, a, b) => polyline({ layer: o.layer, points: [a, b] });
+
+// An arc as cubic Beziers, at most 90° each.
+function arc(o, c, R, a0, sweep) {
+  const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9)), step = sweep / n;
+  const k = (4 / 3) * Math.tan(step / 4) * R;
+  let d = `M${polar(c, R, a0).join(" ")}`;
+  for (let i = 0; i < n; i++) {
+    const t0 = a0 + i * step, t1 = t0 + step;
+    const p0 = polar(c, R, t0), p1 = polar(c, R, t1);
+    const c0 = add(p0, mulv([-Math.sin(t0), Math.cos(t0)], k)), c1 = sub(p1, mulv([-Math.sin(t1), Math.cos(t1)], k));
+    d += `C${c0.join(" ")} ${c1.join(" ")} ${p1.join(" ")}`;
+  }
+  return pathFrom(o.layer, d);
+}
+
+// Each kind gives { shapes, grips }: grips are the handles the page lets the user drag,
+// { key, p, snap } (snap: the handle takes object snaps). Key "text" moves the text (d.to).
 
 function linear(o, d) {
   const u = d.type === "h" ? [1, 0] : d.type === "v" ? [0, 1] : unit(sub(d.p2, d.p1));
@@ -126,16 +221,22 @@ function linear(o, d) {
     if (l > o.gap + 1e-6) { const w = unit(v); shapes.push(line(o, add(p, mulv(w, o.gap)), add(q, mulv(w, o.extend)))); }
   }
   const span = len(sub(q2, q1)), w = span > 1e-9 ? unit(sub(q2, q1)) : u;
+  const mid = mulv(add(q1, q2), 0.5), str = label(d, o.decimals);
+  const anchor = d.to ? add(mid, d.to) : mid;
+  // the line runs under moved text, if that is beyond an end
+  const s = dot(sub(anchor, q1), w), half = textWidth(o, str) / 2 + 0.5;
+  const lo = d.to ? Math.min(0, s - half) : 0, hi = d.to ? Math.max(span, s + half) : span;
   if (span >= 2.5 * o.arrow) {
     // arrows inside, pointing out to the extension lines
-    shapes.push(line(o, q1, q2), arrowhead(o, q1, mulv(w, -1)), arrowhead(o, q2, w));
+    shapes.push(line(o, add(q1, mulv(w, lo)), add(q1, mulv(w, hi))), arrowhead(o, q1, mulv(w, -1)), arrowhead(o, q2, w));
   } else {
     // too short: arrows outside, pointing in
     const out = Math.max(2 * o.arrow, 1);
-    shapes.push(line(o, add(q1, mulv(w, -out)), add(q2, mulv(w, out))), arrowhead(o, q1, w), arrowhead(o, q2, mulv(w, -1)));
+    shapes.push(line(o, add(q1, mulv(w, Math.min(lo, -out))), add(q1, mulv(w, Math.max(hi, span + out)))), arrowhead(o, q1, w), arrowhead(o, q2, mulv(w, -1)));
   }
-  shapes.push(label_(o, mulv(add(q1, q2), 0.5), w, label(d, o.decimals), 0.3 * o.textSize + 0.5));
-  return shapes;
+  const t = label_(o, anchor, w, str, 0.3 * o.textSize + 0.5);
+  shapes.push(t.shape);
+  return { shapes, grips: [{ key: "p1", p: d.p1, snap: true }, { key: "p2", p: d.p2, snap: true }, { key: "at", p: mid, snap: true }, { key: "text", p: t.centre }] };
 }
 
 function circular(o, d) {
@@ -147,26 +248,106 @@ function circular(o, d) {
     // outside: a leader from the edge (diameter: from the far edge, through the centre) out to `at`,
     // then a short horizontal shoulder with the text beside it
     const from = d.type === "d" ? add(d.c, mulv(w, -d.r)) : d.c;
-    const side = d.at[0] >= d.c[0] ? 1 : -1, shoulder = add(d.at, [side * o.textSize, 0]);
-    shapes.push(polyline({ layer: o.layer, points: [from, d.at, shoulder] }));
+    const t = sideText(o, d.at, d.at[0] >= d.c[0] ? 1 : -1, str);
+    shapes.push(polyline({ layer: o.layer, points: [from, d.at, t.shoulder] }));
     shapes.push(arrowhead(o, edge, w));
     if (d.type === "d") shapes.push(arrowhead(o, add(d.c, mulv(w, -d.r)), mulv(w, -1)));
-    shapes.push(text({ layer: o.layer, x: shoulder[0] + side * 0.5, y: shoulder[1] - 0.36 * o.textSize, text: str, size: o.textSize, font: o.font, alignH: side > 0 ? "left" : "right", alignV: "baseline" }));
+    shapes.push(t.shape);
   } else {
     // inside: across the circle (diameter) or from the centre (radius), text along the line
     const from = d.type === "d" ? add(d.c, mulv(w, -d.r)) : d.c;
     shapes.push(line(o, from, edge), arrowhead(o, edge, w));
     if (d.type === "d") shapes.push(arrowhead(o, from, mulv(w, -1)));
-    shapes.push(label_(o, mulv(add(from, edge), 0.5), w, str, 0.3 * o.textSize + 0.5));
+    shapes.push(label_(o, mulv(add(from, edge), 0.5), w, str, 0.3 * o.textSize + 0.5).shape);
   }
-  return shapes;
+  return { shapes, grips: [{ key: "at", p: d.at, snap: true }] };
+}
+
+function angular(o, d) {
+  const { c, s1, s2, a1, sweep, R } = angleParts(d);
+  const shapes = [], a2 = a1 + sweep, sg = sweep >= 0 ? 1 : -1;
+  // extension lines, where the arc doesn't meet the line itself
+  for (const [l, s] of [[d.l1, s1], [d.l2, s2]]) {
+    const ta = dot(sub(l[0], c), s), tb = dot(sub(l[1], c), s);
+    const tmin = Math.min(ta, tb), tmax = Math.max(ta, tb);
+    if (R > tmax + o.gap + 1e-6) {
+      const from = tmax > 0 ? tmax + o.gap : 0;
+      shapes.push(line(o, add(c, mulv(s, from)), add(c, mulv(s, R + o.extend))));
+    } else if (R < tmin - o.gap - 1e-6) {
+      shapes.push(line(o, add(c, mulv(s, tmin - o.gap)), add(c, mulv(s, Math.max(R - o.extend, 0)))));
+    }
+  }
+  const tan = (a) => mulv([-Math.sin(a), Math.cos(a)], sg); // direction of the sweep at angle a
+  const e1 = polar(c, R, a1), e2 = polar(c, R, a2);
+  if (R > 1e-9 && R * Math.abs(sweep) >= 2.5 * o.arrow) {
+    shapes.push(arc(o, c, R, a1, sweep), arrowhead(o, e1, mulv(tan(a1), -1)), arrowhead(o, e2, tan(a2)));
+  } else if (R > 1e-9) {
+    // too short: the arc runs on past both ends, arrows outside pointing in
+    const out = Math.min(Math.max(2 * o.arrow, 1) / R, Math.PI / 2) * sg;
+    shapes.push(arc(o, c, R, a1 - out, sweep + 2 * out), arrowhead(o, e1, tan(a1)), arrowhead(o, e2, mulv(tan(a2), -1)));
+  }
+  const am = a1 + sweep / 2, mid = polar(c, R, am), str = label(d, o.decimals);
+  const anchor = d.to ? add(mid, d.to) : mid;
+  const ra = Math.atan2(anchor[1] - c[1], anchor[0] - c[0]);
+  const t = label_(o, anchor, [-Math.sin(ra), Math.cos(ra)], str, 0.3 * o.textSize + 0.5, unit(sub(anchor, c)));
+  shapes.push(t.shape);
+  return {
+    shapes,
+    grips: [
+      { key: "l1.0", p: d.l1[0], snap: true }, { key: "l1.1", p: d.l1[1], snap: true },
+      { key: "l2.0", p: d.l2[0], snap: true }, { key: "l2.1", p: d.l2[1], snap: true },
+      { key: "at", p: mid, snap: true }, { key: "text", p: t.centre },
+    ],
+  };
+}
+
+function leader(o, d) {
+  const v = sub(d.p, d.at), str = label(d, o.decimals);
+  const t = sideText(o, d.at, d.at[0] >= d.p[0] ? 1 : -1, str);
+  const shapes = [polyline({ layer: o.layer, points: [d.p, d.at, t.shoulder] })];
+  if (len(v) > 1e-9) shapes.push(arrowhead(o, d.p, unit(v)));
+  shapes.push(t.shape);
+  return { shapes, grips: [{ key: "p", p: d.p, snap: true }, { key: "at", p: d.at, snap: true }] };
+}
+
+const KINDS = { h: linear, v: linear, a: linear, d: circular, r: circular, g: angular, l: leader };
+const build = (o, d) => KINDS[d.type](o, d);
+
+/**
+ * The handles of dimension i: [{ keys, p, snap }]. Handles at the same place are merged, so that
+ * dragging the vertex of a three-point angle moves both lines.
+ */
+export function grips(options, i) {
+  const o = check({ ...DEFAULTS, ...options });
+  const out = [];
+  for (const g of build(o, o.dims[i]).grips) {
+    const same = out.find((h) => h.snap === !!g.snap && len(sub(h.p, g.p)) < 1e-9);
+    if (same) same.keys.push(g.key); else out.push({ keys: [g.key], p: g.p, snap: !!g.snap });
+  }
+  return out;
+}
+
+/** Dimension i with handle `keys` (from grips) moved to p. Returns a new dimension. */
+export function moveGrip(options, i, keys, p) {
+  const o = check({ ...DEFAULTS, ...options });
+  const d = structuredClone(o.dims[i]);
+  for (const key of keys) {
+    if (key === "text") {
+      const old = build(o, o.dims[i]).grips.find((g) => g.key === "text").p;
+      d.to = add(d.to ?? [0, 0], sub(p, old));
+    } else if (key.includes(".")) {
+      const [k, j] = key.split(".");
+      d[k][Number(j)] = [...p];
+    } else d[key] = [...p];
+  }
+  return d;
 }
 
 export function makeProject(options = {}) {
   const o = check({ ...DEFAULTS, ...options });
   const p = project();
   p.layers.push(layer(o.layer)); // Tool for T1/T2, Line otherwise (the writer picks); import keeps only the number
-  for (const d of o.dims) p.shapes.push(group(d.type === "d" || d.type === "r" ? circular(o, d) : linear(o, d)));
+  for (const d of o.dims) p.shapes.push(group(build(o, d).shapes));
   return p;
 }
 
