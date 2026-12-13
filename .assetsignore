@@ -11,3 +11,4 @@
 lib/package.json
 !pdf.js
 !print.js
+!icons.js

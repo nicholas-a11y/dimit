@@ -9,11 +9,18 @@
   [hidden] { display: none !important; }
   html, body { height: 100%; margin: 0; }
   body { font: 14px system-ui, sans-serif; display: grid; grid-template-columns: 1fr 270px; grid-template-rows: auto 1fr auto; height: 100vh; }
-  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; border-bottom: 1px solid #ccc; background: #fafafa; }
-  header .sep { width: 1px; height: 24px; background: #ccc; margin: 0 4px; }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 6px 8px; border-bottom: 1px solid #ccc; background: #fafafa; }
+  header .sep { width: 1px; height: 52px; background: #d8dde3; margin: 0 6px; }
+  .tool { width: 62px; height: 62px; padding: 5px 2px 4px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: #1f2933;
+    display: inline-flex; flex-direction: column; align-items: center; justify-content: space-between; cursor: pointer; }
+  .tool:hover { background: #e9edf2; }
+  .tool .lb { font-size: 11px; font-weight: 500; line-height: 1.1; white-space: nowrap; }
+  .tool.page { width: auto; min-width: 62px; margin-left: 6px; }
+  .tool.page select { font: 500 11px system-ui, sans-serif; border: 0; background: transparent; max-width: 110px; padding: 0; cursor: pointer; }
+  #fileName { margin-left: 8px; }
   button { font: inherit; padding: 5px 10px; border: 1px solid #aaa; border-radius: 4px; background: #fff; cursor: pointer; }
-  button.mode[aria-pressed=true] { background: #1a6be0; color: #fff; border-color: #1a6be0; }
-  button kbd { font: 11px ui-monospace, monospace; opacity: .7; margin-left: 4px; }
+  button.mode[aria-pressed=true], button.mode[aria-pressed=true]:hover { background: #1a6be0; color: #fff; border-color: #1a6be0; }
+  .withicon { display: flex; align-items: center; justify-content: center; gap: 10px; }
   #canvasWrap { position: relative; overflow: hidden; background: #fff; }
   #canvas { width: 100%; height: 100%; display: block; cursor: crosshair; user-select: none; }
   #drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(26,107,224,.12); border: 3px dashed #1a6be0; font-size: 20px; pointer-events: none; }
@@ -22,9 +29,9 @@
   form { display: grid; grid-template-columns: 1fr 90px; gap: 6px 8px; align-items: center; }
   form input, form select { width: 100%; font: inherit; }
   form h3, form .full { grid-column: 1 / -1; margin: 8px 0 0; }
-  #pdf { width: 100%; padding: 7px; margin-top: 6px; }
+  #pdf { width: 100%; padding: 6px; margin-top: 6px; font-weight: 600; }
   #pdfHint { margin-top: 2px; }
-  #send { width: 100%; padding: 10px; font-weight: 600; background: #1a6be0; color: #fff; border-color: #1a6be0; }
+  #send { width: 100%; padding: 8px; font-weight: 600; background: #1a6be0; color: #fff; border-color: #1a6be0; }
   #seltools { position: absolute; display: flex; gap: 4px; padding: 3px; background: #fff; border: 1px solid #bbb; border-radius: 5px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
   #seltools button { padding: 2px 8px; font-size: 13px; }
   #seltools button.danger { color: #b00; }
@@ -32,14 +39,20 @@
   #editor textarea { width: 100%; font: 14px Arial, sans-serif; resize: vertical; }
   #editor p { margin: 4px 0 0; }
   footer { grid-column: 1 / -1; padding: 4px 10px 6px; border-top: 1px solid #ccc; background: #fafafa; min-height: 2em; }
-  #snapbar { display: flex; flex-wrap: wrap; gap: 2px 12px; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid #e4e4e4; font-size: 13px; }
-  #snapbar label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; user-select: none; }
-  #snapbar label.disable { margin-left: 8px; }
-  #snapbar.off label:not(.disable) { opacity: .45; }
+  #snapbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 6px; margin-bottom: 4px; border-bottom: 1px solid #e4e4e4; }
+  .snap { height: 38px; padding: 0 11px 0 6px; border-radius: 19px; border: 2px solid #d3d9e0; background: #fff; color: #52606d;
+    display: inline-flex; align-items: center; gap: 5px; font: 500 13px system-ui, sans-serif; cursor: pointer; user-select: none; }
+  .snap[aria-pressed=true] { background: #eaf2fd; border-color: #1a6be0; color: #1f2933; }
+  .snap[aria-pressed=false] .icon { opacity: .5; }
+  .snap.disable { margin-left: 10px; }
+  .snap.disable[aria-pressed=true] { background: #fdeeee; border-color: #d63031; }
+  #snapbar.off .snap:not(.disable) { opacity: .45; }
   .hint { color: #555; font-size: 12.5px; }
   #status.error { color: #b00; }
   details#tbPanel { margin-top: 10px; border-top: 1px solid #ddd; padding-top: 6px; }
-  details#tbPanel summary { font-weight: 600; cursor: pointer; padding: 4px 0; }
+  details#tbPanel summary { font-weight: 600; cursor: pointer; padding: 4px 0; display: flex; align-items: center; gap: 8px; }
+  details#tbPanel summary::before { content: "▸"; color: #555; }
+  details#tbPanel[open] summary::before { content: "▾"; }
   #tbSet { border: 0; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
   #tbSet[disabled] { opacity: .45; }
   #tbSet .line { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 6px; }
@@ -53,26 +66,26 @@
 </style>
 
 <header>
-  <button id="openBtn" type="button">Open project…</button>
-  <button id="exampleBtn" type="button" title="Go back to the example part">Example</button>
+  <button id="openBtn" class="tool" data-icon="open" type="button" title="Open a saved LightBurn (.lbrn2) or MillMage (.mage) project"><span class="lb">Open</span></button>
+  <button id="exampleBtn" class="tool" data-icon="example" type="button" title="Go back to the example part"><span class="lb">Example</span></button>
   <input id="file" type="file" accept=".lbrn2,.mage" hidden>
   <span class="sep"></span>
-  <button class="mode" data-mode="s" type="button" title="Select a dimension to move, edit or delete it">Select<kbd>S</kbd></button>
+  <button class="tool mode" data-mode="s" data-icon="s" type="button" title="Select a dimension to move, edit or delete it (S)"><span class="lb">Select</span></button>
   <span class="sep"></span>
-  <button class="mode" data-mode="h" type="button">Horizontal<kbd>H</kbd></button>
-  <button class="mode" data-mode="v" type="button">Vertical<kbd>V</kbd></button>
-  <button class="mode" data-mode="a" type="button">Aligned<kbd>A</kbd></button>
-  <button class="mode" data-mode="g" type="button" title="Angle between two lines, or through three points">Angle<kbd>G</kbd></button>
-  <button class="mode" data-mode="d" type="button">Diameter<kbd>D</kbd></button>
-  <button class="mode" data-mode="r" type="button">Radius<kbd>R</kbd></button>
-  <button class="mode" data-mode="l" type="button" title="An arrow with a note">Leader<kbd>L</kbd></button>
-  <button class="mode" data-mode="o" type="button">Overall size<kbd>O</kbd></button>
+  <button class="tool mode" data-mode="h" data-icon="h" type="button" title="Horizontal (H)"><span class="lb">Horiz.</span></button>
+  <button class="tool mode" data-mode="v" data-icon="v" type="button" title="Vertical (V)"><span class="lb">Vert.</span></button>
+  <button class="tool mode" data-mode="a" data-icon="a" type="button" title="Aligned (A)"><span class="lb">Aligned</span></button>
+  <button class="tool mode" data-mode="g" data-icon="g" type="button" title="Angle between two lines, or through three points (G)"><span class="lb">Angle</span></button>
+  <button class="tool mode" data-mode="d" data-icon="d" type="button" title="Diameter (D)"><span class="lb">Diam.</span></button>
+  <button class="tool mode" data-mode="r" data-icon="r" type="button" title="Radius (R)"><span class="lb">Radius</span></button>
+  <button class="tool mode" data-mode="l" data-icon="l" type="button" title="Leader: an arrow with a note (L)"><span class="lb">Note</span></button>
+  <button class="tool mode" data-mode="o" data-icon="o" type="button" title="Overall size of a part (O)"><span class="lb">Size</span></button>
   <span class="sep"></span>
-  <button id="undo" type="button">Undo<kbd>Ctrl+Z</kbd></button>
-  <button id="clear" type="button">Clear all</button>
-  <button id="fit" type="button">Fit<kbd>F</kbd></button>
+  <button id="undo" class="tool" data-icon="undo" type="button" title="Undo (Ctrl+Z); redo with Ctrl+Y"><span class="lb">Undo</span></button>
+  <button id="clear" class="tool" data-icon="clear" type="button" title="Remove all dimensions"><span class="lb">Clear</span></button>
+  <button id="fit" class="tool" data-icon="fit" type="button" title="Fit the drawing to the window (F)"><span class="lb">Fit</span></button>
+  <label id="pageWrap" class="tool page" data-icon="page" hidden title="This project has pages: choose the one to dimension"><select id="page" aria-label="Page"></select></label>
   <span id="fileName" class="hint"></span>
-  <label id="pageWrap" class="hint" hidden title="This project has pages: choose the one to dimension">Page <select id="page"></select></label>
 </header>
 
 <div id="canvasWrap">
@@ -92,8 +105,8 @@
   <form id="options" autocomplete="off">
     <h3 id="sendTitle">Send to LightBurn</h3>
     <p class="full hint" id="sendHint">Hold <b>Shift</b> while you click Send, and keep holding it for a moment: the dimensions then land exactly on your drawing instead of in the middle of the bed.</p>
-    <button id="send" class="full" type="button">Send to LightBurn</button>
-    <button id="pdf" class="full" type="button">Save PDF…</button>
+    <button id="send" class="full withicon" data-icon="send" type="button"><span id="sendLabel">Send to LightBurn</span></button>
+    <button id="pdf" class="full withicon" data-icon="pdf" type="button"><span>Save PDF…</span></button>
     <p class="full hint" id="pdfHint"></p>
 
     <h3>Style</h3>
@@ -109,7 +122,7 @@
     <textarea id="tb" name="tb" hidden></textarea>
   </form>
   <details id="tbPanel">
-    <summary>Title block</summary>
+    <summary data-icon="titleblock">Title block</summary>
     <label><input type="checkbox" id="tbOn"> Use a title block</label>
     <fieldset id="tbSet" disabled>
       <div class="line"><label for="tbTemplate">Template</label><select id="tbTemplate"></select></div>

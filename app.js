@@ -7,6 +7,7 @@ import { readDrawing, findSnap, SNAP_KINDS, nearestCircle, nearestItem, nearestL
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
 import { makePdf, printSheet } from "./print.js";
+import { icon } from "./icons.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("options"), svg = $("canvas"), statusEl = $("status"), wrap = $("canvasWrap");
@@ -50,7 +51,7 @@ form.addEventListener("input", (e) => {
 // ---------- object snaps (like Rhino's Osnap bar) ----------
 // Page settings, not file settings: kept in localStorage, outside the form.
 
-const SNAP_LABELS = { end: "End", near: "Near", mid: "Mid", cen: "Cen", int: "Int", perp: "Perp", tan: "Tan", quad: "Quad", knot: "Knot" };
+const SNAP_LABELS = { end: "End", near: "Near", mid: "Mid", cen: "Centre", int: "Cross", perp: "Perp.", tan: "Tangent", quad: "Quad", knot: "Node", disable: "Off" };
 const SNAP_TIPS = {
   end: "Ends of open lines and curves, and corners",
   near: "Any point on a line or curve (only when no other snap is close)",
@@ -71,22 +72,27 @@ let altHeld = false; // Alt suspends the snaps while held (as in Rhino)
 const snapsActive = () => !snapOn.disable !== altHeld;
 const activeKinds = () => (snapsActive() ? SNAP_KINDS.filter((k) => snapOn[k]) : []);
 {
+  // one toggle button per snap: a picture of the point it finds, and a short word
   const bar = $("snapbar");
   for (const k of [...SNAP_KINDS, "disable"]) {
-    const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: snapOn[k], id: "snap-" + k });
-    const lab = Object.assign(document.createElement("label"), { title: SNAP_TIPS[k] ?? "Turn all snaps off (or hold Alt)" });
-    lab.append(box, k === "disable" ? "Disable" : SNAP_LABELS[k]);
-    if (k === "disable") lab.className = "disable";
-    box.addEventListener("change", () => {
-      snapOn[k] = box.checked;
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "snap" + (k === "disable" ? " disable" : ""), id: "snap-" + k,
+      title: SNAP_TIPS[k] ?? "Turn all snaps off (or hold Alt)" });
+    b.setAttribute("aria-pressed", String(snapOn[k]));
+    b.append(icon(k, 26, { snap: true }), SNAP_LABELS[k]);
+    b.addEventListener("click", () => {
+      snapOn[k] = !snapOn[k];
+      b.setAttribute("aria-pressed", String(snapOn[k]));
       localStorage.setItem(SNAP_KEY, JSON.stringify(snapOn));
       bar.classList.toggle("off", snapOn.disable);
+      b.blur();
       refreshSnap();
     });
-    bar.append(lab);
+    bar.append(b);
   }
   bar.classList.toggle("off", snapOn.disable);
 }
+// Pictures on the toolbar, the side panel's buttons and the title block heading.
+for (const e of document.querySelectorAll("[data-icon]")) e.prepend(icon(e.dataset.icon, e.classList.contains("tool") ? 32 : e.tagName === "SUMMARY" ? 20 : 26));
 
 // ---------- state ----------
 
@@ -822,9 +828,9 @@ function showAppName() {
   const app = appName();
   $("sendTitle").textContent = `Send to ${app}`;
   for (const e of document.querySelectorAll(".appName")) e.textContent = app;
-  if (inLightBurn) $("send").textContent = `Send to ${app}`;
+  if (inLightBurn) $("sendLabel").textContent = `Send to ${app}`;
   else {
-    $("send").textContent = "Download .lbrn2";
+    $("sendLabel").textContent = "Download .lbrn2";
     $("sendHint").innerHTML = `Import the file in ${app} with <b>Shift</b> held, so the dimensions keep their position.`;
   }
 }

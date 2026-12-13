@@ -6,6 +6,8 @@ Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click th
 
 ## Use it
 
+The toolbar, the snap bar and the main buttons are pictures with a short word, so the page can be used without reading English: grey is the part, black the dimension, red the snap point. Hover a button for its full name and keyboard shortcut.
+
 1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open project…**. MillMage projects (`.mage`) open too. **Example** goes back to the example part (if your project has dimensions, click it twice).
    - **Pages (LightBurn 2.2):** the tool shows one page at a time, starting with the page that was showing when you saved. Choose another from **Page** at the top; each page keeps its own dimensions (and undo), and Send and Save PDF use only the page showing. To keep the dimensions off your working page, duplicate the page in LightBurn, save, and dimension the copy. Before you send, show that page in LightBurn: the dimensions land on the page you're looking at.
 2. Pick a dimension type, then click on the drawing:
@@ -75,6 +77,7 @@ Open **Title block** under Style and tick **Use a title block**. Everything in i
 | `tool.js` | Turns the list of dimensions (the hidden `dims` field) into the `.lbrn2` file (`makeFile`), and gives each dimension's handles (`grips`, `moveGrip`). |
 | `print.js` | The PDF sheet: places the part, the dimensions, the frame, the title block and the logo on the page at the sheet's scale. |
 | `pdf.js` | A small vector PDF writer (one page; lines, Beziers, Helvetica text, JPEG images; no dependencies). |
+| `icons.js` | The toolbar, snap and button pictures (line drawings on a 32 × 32 grid). |
 | `titleblock.js` | The drawing sheet: page sizes, title block templates and fields, the scale, and the layout used by the page and the file. |
 | `sample-part.js` | The example part shown at start. |
 | `lib/` | The library that writes and checks `.lbrn2` files. |
