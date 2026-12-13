@@ -368,7 +368,7 @@ export function boxOfShapes(shapes) {
   if (!pts.length) return null;
   return [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
 }
-const union = (a, b) => (!a ? b : !b ? a : [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+export const union = (a, b) => (!a ? b : !b ? a : [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
 
 // The dimensions' groups, and the sheet around them and the part.
 function build_(o) {
@@ -380,6 +380,12 @@ function build_(o) {
 /** The sheet (frame and title block) for these options: { layout, shapes }, or null when off. */
 export function sheetFor(options = {}) {
   return build_(check({ ...DEFAULTS, ...options })).sheet;
+}
+
+/** Checked options and the dimensions' shapes (one group each), for printing. Throws on bad options. */
+export function dimensionShapes(options = {}) {
+  const o = check({ ...DEFAULTS, ...options });
+  return { o, dimShapes: o.dims.map((d) => group(build(o, d).shapes)) };
 }
 
 export function makeProject(options = {}) {

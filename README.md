@@ -20,6 +20,7 @@ Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click th
    - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line.
    - **Delete** removes it (Ctrl+Z brings it back).
 4. **Hold Shift and click Send to LightBurn.** Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed.
+5. **Save PDF…** saves a drawing to print or send: the part, its dimensions and, if it's on, the title block, at the largest standard scale that fits the page. The line under the button shows the page and scale. Without a title block, the drawing goes inside a plain frame on the page size chosen in the Title block panel (A4 by default), turned whichever way gives the larger scale. In LightBurn, the file is saved through a Save dialog.
 
 ### Snaps
 
@@ -72,6 +73,8 @@ Open **Title block** under Style and tick **Use a title block**. Everything in i
 | `index.html`, `app.js` | The page: loading, drawing, the snap bar, picking, hand-off. |
 | `read.js` | Reads one page of a saved `.lbrn2` (by default the page that was showing; `pages` lists them) into geometry in project coordinates: rects, ellipses, polygons, paths (lines, Beziers, shared lists), groups, text outlines and bitmap frames. Finds snap points, circles and arcs; `findSnap` picks the object snap under the pointer. Also reads the project's notes, material height and Material Library links (`info`). |
 | `tool.js` | Turns the list of dimensions (the hidden `dims` field) into the `.lbrn2` file (`makeFile`), and gives each dimension's handles (`grips`, `moveGrip`). |
+| `print.js` | The PDF sheet: places the part, the dimensions, the frame, the title block and the logo on the page at the sheet's scale. |
+| `pdf.js` | A small vector PDF writer (one page; lines, Beziers, Helvetica text, JPEG images; no dependencies). |
 | `titleblock.js` | The drawing sheet: page sizes, title block templates and fields, the scale, and the layout used by the page and the file. |
 | `sample-part.js` | The example part shown at start. |
 | `lib/` | The library that writes and checks `.lbrn2` files. |
@@ -91,5 +94,6 @@ Pushing to `main` deploys automatically with Cloudflare Workers Builds (deploy c
 - Snapping to text outlines and bitmap frames.
 - Apparent intersections (where extended lines would meet), such as the sharp corner of a rounded rectangle.
 - Inch units, and text that doesn't fit between short extension lines (the arrows flip outside, but the text stays centred).
+- PDF text uses Helvetica, whatever the font setting; characters outside Western European (Windows-1252) print as `?`. Text from the part (LightBurn text outlines) prints as outlines.
 - Mirrored projects (MirrorX/MirrorY) are loaded, but you get a warning: check the result.
 - Polygons, stars, QR codes and other special shapes are drawn from their saved outline when there is one; otherwise they're skipped and listed in the status bar.

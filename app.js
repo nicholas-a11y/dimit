@@ -2,10 +2,11 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor } from "./tool.js";
+import { DEFAULTS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union } from "./tool.js";
 import { readDrawing, findSnap, SNAP_KINDS, nearestCircle, nearestItem, nearestLine, defaultMaterialLayer } from "./read.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
+import { makePdf, printSheet } from "./print.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("options"), svg = $("canvas"), statusEl = $("status"), wrap = $("canvasWrap");
@@ -234,6 +235,7 @@ function renderDims() {
   renderSheet();
   let p;
   try { p = makeProject(read()); } catch (err) { setStatus(err.message, true); return; }
+  pdfHint(p.shapes.slice(0, dims.length));
   p.shapes.slice(0, dims.length).forEach((s, i) => {
     const g = el("g", { "data-i": i, class: "dim" }, gDims);
     drawShape(s, [1, 0, 0, 1, 0, 0], g, i === sel ? "#d81b60" : "#1a6be0", i === hot || i === sel ? 2 : 1, mode === "s");
@@ -819,6 +821,62 @@ $("send").addEventListener("click", (e) => {
   try {
     handOff(FILE_NAME, makeFile(read()));
     setStatus(inLightBurn ? `Sent ${dims.length} dimension${dims.length === 1 ? "" : "s"} to LightBurn.` : "Downloaded. Import it in LightBurn with Shift held.");
+  } catch (err) { setStatus(String(err.message ?? err), true); }
+});
+
+// ---------- PDF ----------
+// The sheet: part, dimensions and (if on) the title block, at the largest standard scale that fits.
+
+function pdfHint(dimShapes) {
+  const box = union(drawing?.box ?? null, boxOfShapes(dimShapes));
+  if (!box) { $("pdfHint").textContent = ""; return; }
+  let sh;
+  try { sh = printSheet({ ...TB_DEFAULTS, ...tb }, box); } catch { $("pdfHint").textContent = ""; return; }
+  $("pdfHint").textContent = `${PAGES[sh.tb.page].name}, ${scaleLabel(sh.layout.scale)}, ${tb.on ? "with the title block" : "no title block"}.`;
+}
+
+// The logo as a JPEG (white behind transparency), at most 1200 px on its longer side.
+async function logoJpeg() {
+  if (!tb.on || !logoData || tb.hide.includes("logo")) return null;
+  const img = new Image();
+  img.src = logoData;
+  await img.decode();
+  const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(img.naturalWidth * k)), height: Math.max(1, Math.round(img.naturalHeight * k)) });
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), wpx: c.width, hpx: c.height };
+}
+
+const pdfName = () => {
+  const base = (tb.on && tb.values.part?.trim()) || loaded?.name.replace(/\.lbrn2$/i, "") || "drawing";
+  return base.replace(/[\\/:*?"<>|\r\n]+/g, "-").slice(0, 100) + ".pdf";
+};
+
+// In LightBurn's browser a download is handed to LightBurn (which would import the PDF), so the
+// file is saved through the Save dialog there; other browsers download it if they have no dialog.
+$("pdf").addEventListener("click", async () => {
+  try {
+    const { bytes } = makePdf(read(), drawing, await logoJpeg());
+    const name = pdfName();
+    if (window.showSaveFilePicker) {
+      let h;
+      try { h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "PDF", accept: { "application/pdf": [".pdf"] } }] }); }
+      catch (err) { if (err.name === "AbortError") return; throw err; }
+      const w = await h.createWritable();
+      await w.write(bytes); await w.close();
+      setStatus(`Saved ${h.name}.`);
+    } else if (inLightBurn) {
+      setStatus("This version of LightBurn can't save files from a web tool. Open this page in a browser to save the PDF.", true);
+    } else {
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: name });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setStatus(`Downloaded ${name}.`);
+    }
   } catch (err) { setStatus(String(err.message ?? err), true); }
 });
 

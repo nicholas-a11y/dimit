@@ -22,6 +22,8 @@
   form { display: grid; grid-template-columns: 1fr 90px; gap: 6px 8px; align-items: center; }
   form input, form select { width: 100%; font: inherit; }
   form h3, form .full { grid-column: 1 / -1; margin: 8px 0 0; }
+  #pdf { width: 100%; padding: 7px; margin-top: 6px; }
+  #pdfHint { margin-top: 2px; }
   #send { width: 100%; padding: 10px; font-weight: 600; background: #1a6be0; color: #fff; border-color: #1a6be0; }
   #seltools { position: absolute; display: flex; gap: 4px; padding: 3px; background: #fff; border: 1px solid #bbb; border-radius: 5px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
   #seltools button { padding: 2px 8px; font-size: 13px; }
@@ -90,6 +92,8 @@
     <h3>Send to LightBurn</h3>
     <p class="full hint" id="sendHint">Hold <b>Shift</b> while you click Send, and keep holding it for a moment: the dimensions then land exactly on your drawing instead of in the middle of the bed.</p>
     <button id="send" class="full" type="button">Send to LightBurn</button>
+    <button id="pdf" class="full" type="button">Save PDF…</button>
+    <p class="full hint" id="pdfHint"></p>
 
     <h3>Style</h3>
     <label for="layer">Layer</label><select id="layer" name="layer"></select>
@@ -123,6 +127,7 @@
     <li>Points snap to the drawing: choose what with the snap bar at the bottom (End, Mid, Cen, Quad, …). The red square and its label show the snap. Hold Alt to click without snapping.</li>
     <li>Scroll to zoom, drag to pan. Esc cancels, Ctrl+Z undoes, Ctrl+Y redoes.</li>
     <li>Hold Shift and click Send.</li>
+    <li>Save PDF saves the part, its dimensions and the title block (if on) at scale, to print or send.</li>
   </ol>
   <p class="hint">The dimensions use your drawing's coordinates. If you move the part in LightBurn after saving, save again and reopen it here.</p>
 </aside>
