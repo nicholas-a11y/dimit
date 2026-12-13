@@ -7,7 +7,7 @@ Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click th
 ## Use it
 
 1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open project…**.
-   - **Pages (LightBurn 2.2):** the tool shows one page at a time, starting with the page that was showing when you saved. Choose another from **Page** at the top. To keep the dimensions off your working page, duplicate the page in LightBurn, save, and dimension the copy. Before you send, show that page in LightBurn: the dimensions land on the page you're looking at.
+   - **Pages (LightBurn 2.2):** the tool shows one page at a time, starting with the page that was showing when you saved. Choose another from **Page** at the top; each page keeps its own dimensions (and undo), and Send and Save PDF use only the page showing. To keep the dimensions off your working page, duplicate the page in LightBurn, save, and dimension the copy. Before you send, show that page in LightBurn: the dimensions land on the page you're looking at.
 2. Pick a dimension type, then click on the drawing:
    - **Horizontal (H), Vertical (V), Aligned (A):** click two points, then click where the dimension line goes. All three clicks snap (see **Snaps** below), so you can line a dimension up with another feature.
    - **Diameter (D), Radius (R):** click a circle or round hole, then click where the label goes. A click outside the circle gives a leader with the text beside it. A click inside puts the dimension across the circle. The label position snaps too.

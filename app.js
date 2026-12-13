@@ -748,6 +748,7 @@ document.addEventListener("keydown", (e) => {
 // ---------- loading a project ----------
 
 let loaded = null; // { text, name } of the open project, to read another of its pages
+let pageDims = new Map(); // page index -> { dims, history, future } of the pages not showing
 
 // The page picker, shown only for a project with more than one page.
 function showPages(d) {
@@ -768,14 +769,16 @@ function load(text, name, page) {
   if (other) d = readDrawing(text, other.index); // the saved page is empty: start on one that isn't
   if (!d.items.length && d.pages.length < 2) { setStatus(`${name}: no shapes found.`, true); return; }
   if (editing) closeEditor(false);
-  const samePage = page !== undefined;
+  const switching = page !== undefined;
+  // each page keeps its own dimensions and undo history
+  if (switching && drawing) pageDims.set(drawing.page, { dims, history, future });
+  else pageDims = new Map();
+  ({ dims, history, future } = pageDims.get(d.page) ?? { dims: [], history: [], future: [] });
   loaded = { text, name };
-  drawing = d; picks = []; sel = -1; hot = -1;
-  // switching pages keeps the dimensions and their undo history (all pages share coordinates)
-  if (!samePage) { dims = []; history = []; future = []; }
+  drawing = d; picks = []; sel = -1; hot = -1; drag = null;
   $("fileName").textContent = name;
   showPages(d);
-  if (!samePage) tbFromProject(d, name);
+  if (!switching) tbFromProject(d, name);
   renderDrawing(); syncDims(); fit(); renderDims();
   if (!d.items.length) { setStatus(`${name}: page "${d.pages[d.page].name}" has no shapes.`, true); return; }
   const notes = [];
