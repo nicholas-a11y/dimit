@@ -89,7 +89,7 @@
 
 <aside>
   <form id="options" autocomplete="off">
-    <h3>Send to LightBurn</h3>
+    <h3 id="sendTitle">Send to LightBurn</h3>
     <p class="full hint" id="sendHint">Hold <b>Shift</b> while you click Send, and keep holding it for a moment: the dimensions then land exactly on your drawing instead of in the middle of the bed.</p>
     <button id="send" class="full" type="button">Send to LightBurn</button>
     <button id="pdf" class="full" type="button">Save PDF…</button>
@@ -113,7 +113,7 @@
     <fieldset id="tbSet" disabled>
       <div class="line"><label for="tbTemplate">Template</label><select id="tbTemplate"></select></div>
       <div class="line"><label for="tbPage">Page</label><select id="tbPage"></select></div>
-      <label title="Adds the frame and title block to the file, as one more group on the dimensions' layer"><input type="checkbox" id="tbSend"> Also send it to LightBurn</label>
+      <label title="Adds the frame and title block to the file, as one more group on the dimensions' layer"><input type="checkbox" id="tbSend"> Also send it to <span class="appName">LightBurn</span></label>
       <p class="hint" id="tbScale"></p>
       <p class="hint">Untick a field to leave it out of the title block. Your template, company, logo, name, units and tolerance are remembered; the rest comes from each project.</p>
       <div id="tbFields"></div>
@@ -129,7 +129,7 @@
     <li>Hold Shift and click Send.</li>
     <li>Save PDF saves the part, its dimensions and the title block (if on) at scale, to print or send.</li>
   </ol>
-  <p class="hint">The dimensions use your drawing's coordinates. If you move the part in LightBurn after saving, save again and reopen it here.</p>
+  <p class="hint">The dimensions use your drawing's coordinates. If you move the part after saving, save again and reopen it here.</p>
 </aside>
 
 <footer>

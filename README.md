@@ -88,7 +88,9 @@ Pushing to `main` deploys automatically with Cloudflare Workers Builds (deploy c
 
 ## MillMage
 
-MillMage 1.0 imports the tool's `.lbrn2` file: the dimensions keep their layer (T1 by default, a tool layer in MillMage too) and aren't part of any operation, so they're never machined. Not yet tried: sending from inside MillMage's own Web Tools browser (the button still says LightBurn), and holding Shift there. 3D relief models in a `.mage` aren't drawn.
+MillMage 1.0 runs the tool from its Web Tools menu, as LightBurn does. Send works the same way: hold **Shift** so the dimensions keep their position (without it they're centred). They keep their layer (T1 by default, a tool layer in MillMage too) and aren't part of any operation, so they're never machined. MillMage imports at once, without asking Import or Open.
+
+The page can't tell which program it's running in, so the wording follows the project you open: a `.mage` file says MillMage, anything else (including the example before you open a project) says LightBurn. 3D relief models in a `.mage` aren't drawn.
 
 ## Not yet
 

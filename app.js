@@ -760,7 +760,7 @@ function showPages(d) {
   $("pageWrap").hidden = d.pages.length < 2;
 }
 const pageNote = (d) => d.pages.length < 2 ? "" :
-  ` Page "${d.pages[d.page].name}": in LightBurn, show this page before you send.`;
+  ` Page "${d.pages[d.page].name}": in ${appName()}, show this page before you send.`;
 
 function load(text, name, page) {
   let d;
@@ -778,6 +778,7 @@ function load(text, name, page) {
   drawing = d; picks = []; sel = -1; hot = -1; drag = null;
   $("fileName").textContent = name;
   showPages(d);
+  showAppName();
   if (!switching) tbFromProject(d, name);
   renderDrawing(); syncDims(); fit(); renderDims();
   if (!d.items.length) { setStatus(`${name}: page "${d.pages[d.page].name}" has no shapes.`, true); return; }
@@ -813,17 +814,28 @@ function handOff(name, text) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
-if (!inLightBurn) {
-  $("send").textContent = "Download .lbrn2";
-  $("sendHint").innerHTML = "Import the file in LightBurn with <b>Shift</b> held, so the dimensions keep their position.";
+// Which program the user is in can't be told from the page (LightBurn's and MillMage's browsers
+// report the same user agent), so the wording follows the project they opened: a .mage file means
+// MillMage. Before one is opened (the example part), it says LightBurn.
+const appName = () => (loaded && drawing?.app) || "LightBurn";
+function showAppName() {
+  const app = appName();
+  $("sendTitle").textContent = `Send to ${app}`;
+  for (const e of document.querySelectorAll(".appName")) e.textContent = app;
+  if (inLightBurn) $("send").textContent = `Send to ${app}`;
+  else {
+    $("send").textContent = "Download .lbrn2";
+    $("sendHint").innerHTML = `Import the file in ${app} with <b>Shift</b> held, so the dimensions keep their position.`;
+  }
 }
+showAppName();
 $("send").addEventListener("click", (e) => {
   // A real click without Shift would centre the dimensions on the bed: refuse it. Clicks from a
   // script (isTrusted false, e.g. automated tests) aren't checked.
   if (inLightBurn && e.isTrusted && !e.shiftKey) return setStatus("Hold Shift while you click Send (and keep holding it for a moment), so the dimensions land on your drawing.", true);
   try {
     handOff(FILE_NAME, makeFile(read()));
-    setStatus(inLightBurn ? `Sent ${dims.length} dimension${dims.length === 1 ? "" : "s"} to LightBurn.` : "Downloaded. Import it in LightBurn with Shift held.");
+    setStatus(inLightBurn ? `Sent ${dims.length} dimension${dims.length === 1 ? "" : "s"} to ${appName()}.` : `Downloaded. Import it in ${appName()} with Shift held.`);
   } catch (err) { setStatus(String(err.message ?? err), true); }
 });
 
@@ -872,7 +884,7 @@ $("pdf").addEventListener("click", async () => {
       await w.write(bytes); await w.close();
       setStatus(`Saved ${h.name}.`);
     } else if (inLightBurn) {
-      setStatus("This version of LightBurn can't save files from a web tool. Open this page in a browser to save the PDF.", true);
+      setStatus(`This version of ${appName()} can't save files from a web tool. Open this page in a browser to save the PDF.`, true);
     } else {
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
       const a = Object.assign(document.createElement("a"), { href: url, download: name });
