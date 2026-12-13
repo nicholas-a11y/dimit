@@ -39,7 +39,7 @@ export const SAMPLE_DIMS = [
   { type: "r", c: [125, 90], r: 6, at: [150, 70] },
   { type: "a", p1: [95, 95], p2: [115, 115], at: [96, 123] },
   { type: "g", l1: [[95, 95], [115, 95]], l2: [[95, 95], [115, 115]], at: [109, 99] },
-  { type: "l", p: [140, 118], at: [148, 128], txt: "Break sharp edges" },
+  { type: "l", p: [140, 118], at: [148, 128], txt: "Check and sand any rough edges" },
 ];
 
 export const DEFAULTS = {
