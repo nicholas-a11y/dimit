@@ -895,12 +895,35 @@ $("pdf").addEventListener("click", async () => {
   } catch (err) { setStatus(String(err.message ?? err), true); }
 });
 
-// ---------- start: the example part with a few dimensions ----------
+// ---------- the example part with a few dimensions: at start, and from the Example button ----------
 
-dims = JSON.parse(DEFAULTS.dims);
-drawing = readDrawing(samplePartFile());
-$("fileName").textContent = "Example part. Open your own saved project to start.";
-tbFromProject(drawing, "Example part.lbrn2");
-renderDrawing(); syncDims(); renderDims(); setMode("s");
-requestAnimationFrame(fit);
-setStatus("Ready. Open a saved LightBurn or MillMage project (or drop it here), or try the example. Pick a dimension type above, or click a dimension to edit it.");
+function openExample() {
+  if (editing) closeEditor(false);
+  loaded = null; pageDims = new Map();
+  dims = JSON.parse(DEFAULTS.dims); history = []; future = [];
+  picks = []; sel = -1; hot = -1; drag = null;
+  drawing = readDrawing(samplePartFile());
+  $("fileName").textContent = "Example part. Open your own saved project to start.";
+  showPages(drawing); showAppName();
+  tbFromProject(drawing, "Example part.lbrn2");
+  renderDrawing(); syncDims(); renderDims(); setMode("s");
+  requestAnimationFrame(fit);
+  setStatus("Ready. Open a saved LightBurn or MillMage project (or drop it here), or try the example. Pick a dimension type above, or click a dimension to edit it.");
+}
+
+// Leaving a project that has dimensions (on any page) takes a second click within 4 s.
+let exampleArmed = null;
+$("exampleBtn").addEventListener("click", () => {
+  const work = loaded && (dims.length || [...pageDims.values()].some((p) => p.dims.length));
+  if (work && !exampleArmed) {
+    $("exampleBtn").textContent = "Replace with example?";
+    setStatus("Click again to replace this project and its dimensions with the example part.", true);
+    exampleArmed = setTimeout(() => { exampleArmed = null; $("exampleBtn").textContent = "Example"; setStatus(""); }, 4000);
+    return;
+  }
+  clearTimeout(exampleArmed); exampleArmed = null;
+  $("exampleBtn").textContent = "Example";
+  openExample();
+});
+
+openExample();
