@@ -6,7 +6,7 @@ Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click th
 
 ## Use it
 
-1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open project…**.
+1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open project…**. MillMage projects (`.mage`) open too.
    - **Pages (LightBurn 2.2):** the tool shows one page at a time, starting with the page that was showing when you saved. Choose another from **Page** at the top; each page keeps its own dimensions (and undo), and Send and Save PDF use only the page showing. To keep the dimensions off your working page, duplicate the page in LightBurn, save, and dimension the copy. Before you send, show that page in LightBurn: the dimensions land on the page you're looking at.
 2. Pick a dimension type, then click on the drawing:
    - **Horizontal (H), Vertical (V), Aligned (A):** click two points, then click where the dimension line goes. All three clicks snap (see **Snaps** below), so you can line a dimension up with another feature.
@@ -71,7 +71,7 @@ Open **Title block** under Style and tick **Use a title block**. Everything in i
 | File | What it is |
 | --- | --- |
 | `index.html`, `app.js` | The page: loading, drawing, the snap bar, picking, hand-off. |
-| `read.js` | Reads one page of a saved `.lbrn2` (by default the page that was showing; `pages` lists them) into geometry in project coordinates: rects, ellipses, polygons, paths (lines, Beziers, shared lists), groups, text outlines and bitmap frames. Finds snap points, circles and arcs; `findSnap` picks the object snap under the pointer. Also reads the project's notes, material height and Material Library links (`info`). |
+| `read.js` | Reads one page of a saved `.lbrn2` or MillMage `.mage` (by default the page that was showing; `pages` lists them) into geometry in project coordinates: rects, ellipses, polygons, paths (lines, Beziers, shared lists), groups, text outlines and bitmap frames. Finds snap points, circles and arcs; `findSnap` picks the object snap under the pointer. Also reads the project's notes, material height and Material Library links (`info`). |
 | `tool.js` | Turns the list of dimensions (the hidden `dims` field) into the `.lbrn2` file (`makeFile`), and gives each dimension's handles (`grips`, `moveGrip`). |
 | `print.js` | The PDF sheet: places the part, the dimensions, the frame, the title block and the logo on the page at the sheet's scale. |
 | `pdf.js` | A small vector PDF writer (one page; lines, Beziers, Helvetica text, JPEG images; no dependencies). |
@@ -85,6 +85,10 @@ Open **Title block** under Style and tick **Use a title block**. Everything in i
 Serve the folder with any static web server (ES modules don't load from `file://`), for example `npx serve .`, and add its address in LightBurn under Web Tools > Manage User Tools. There is no server code.
 
 Pushing to `main` deploys automatically with Cloudflare Workers Builds (deploy command `npx wrangler deploy`). A new page file must also be added to `.assetsignore`, or it won't be served.
+
+## MillMage
+
+MillMage 1.0 imports the tool's `.lbrn2` file: the dimensions keep their layer (T1 by default, a tool layer in MillMage too) and aren't part of any operation, so they're never machined. Not yet tried: sending from inside MillMage's own Web Tools browser (the button still says LightBurn), and holding Shift there. 3D relief models in a `.mage` aren't drawn.
 
 ## Not yet
 

@@ -54,7 +54,7 @@
 
 <header>
   <button id="openBtn" type="button">Open project…</button>
-  <input id="file" type="file" accept=".lbrn2" hidden>
+  <input id="file" type="file" accept=".lbrn2,.mage" hidden>
   <span class="sep"></span>
   <button class="mode" data-mode="s" type="button" title="Select a dimension to move, edit or delete it">Select<kbd>S</kbd></button>
   <span class="sep"></span>
@@ -84,7 +84,7 @@
     <textarea id="editText" rows="2" spellcheck="false"></textarea>
     <p id="editHint" class="hint"></p>
   </div>
-  <div id="drop">Drop a .lbrn2 project here</div>
+  <div id="drop">Drop a .lbrn2 or .mage project here</div>
 </div>
 
 <aside>
@@ -121,7 +121,7 @@
   </details>
   <h3>How to use</h3>
   <ol class="hint">
-    <li>In LightBurn, save your project, then drop the .lbrn2 file here (or use Open project). A project with pages opens on the page that was showing; pick another from <b>Page</b> at the top. To keep dimensions off your part&#8217;s page, duplicate the page in LightBurn first and dimension the copy.</li>
+    <li>In LightBurn (or MillMage), save your project, then drop the .lbrn2 (or .mage) file here (or use Open project). A project with pages opens on the page that was showing; pick another from <b>Page</b> at the top. To keep dimensions off your part&#8217;s page, duplicate the page in LightBurn first and dimension the copy.</li>
     <li>Choose a dimension type. Click two points, then click where the dimension line goes. Angle: click two lines (or three points), then where the arc goes. Diameter and Radius: click a circle, then where the label goes. Leader: click where the arrow points, then where the text goes, and type. Overall size: click a part.</li>
     <li>Select (S or Esc): click a dimension, then drag its handles to move its end points, its line or its text. Double-click or Enter changes the text; Delete removes it.</li>
     <li>Points snap to the drawing: choose what with the snap bar at the bottom (End, Mid, Cen, Quad, …). The red square and its label show the snap. Hold Alt to click without snapping.</li>

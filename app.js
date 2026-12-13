@@ -510,7 +510,7 @@ function tbFromProject(d, name) {
   }));
   const def = defaultMaterialLayer(info);
   const thickness = def?.link.thickness ?? info.materialHeight;
-  const part = name.replace(/\.lbrn2?$/i, "");
+  const part = name.replace(/\.(lbrn2?|mage)$/i, "");
   Object.assign(tb.values, { part, file: name, notes: info.notes, material: def?.link.material ?? "", thickness: thickness ? `${thickness} mm` : "", date: today() });
   fromFile = { part: true, file: true, notes: !!info.notes, material: !!def, thickness: !!thickness };
   fillTbPanel(); syncTb();
@@ -792,7 +792,7 @@ function load(text, name, page) {
 $("page").addEventListener("change", (e) => { if (loaded) load(loaded.text, loaded.name, Number(e.target.value)); e.target.blur(); });
 async function loadFile(f) {
   if (!f) return;
-  if (!/\.lbrn2$/i.test(f.name)) return setStatus(`${f.name}: please use a LightBurn project (.lbrn2). Save it in LightBurn first.`, true);
+  if (!/\.(lbrn2|mage)$/i.test(f.name)) return setStatus(`${f.name}: please use a LightBurn (.lbrn2) or MillMage (.mage) project. Save it there first.`, true);
   load(await f.text(), f.name);
 }
 $("openBtn").addEventListener("click", () => $("file").click());
@@ -854,7 +854,7 @@ async function logoJpeg() {
 }
 
 const pdfName = () => {
-  const base = (tb.on && tb.values.part?.trim()) || loaded?.name.replace(/\.lbrn2$/i, "") || "drawing";
+  const base = (tb.on && tb.values.part?.trim()) || loaded?.name.replace(/\.(lbrn2|mage)$/i, "") || "drawing";
   return base.replace(/[\\/:*?"<>|\r\n]+/g, "-").slice(0, 100) + ".pdf";
 };
 
@@ -891,4 +891,4 @@ $("fileName").textContent = "Example part. Open your own saved project to start.
 tbFromProject(drawing, "Example part.lbrn2");
 renderDrawing(); syncDims(); renderDims(); setMode("s");
 requestAnimationFrame(fit);
-setStatus("Ready. Open a saved LightBurn project (or drop it here), or try the example. Pick a dimension type above, or click a dimension to edit it.");
+setStatus("Ready. Open a saved LightBurn or MillMage project (or drop it here), or try the example. Pick a dimension type above, or click a dimension to edit it.");

@@ -1,4 +1,4 @@
-// Read a saved LightBurn project (.lbrn2) into plain geometry in project coordinates (mm, y up),
+// Read a saved LightBurn (.lbrn2) or MillMage (.mage) project into plain geometry in project coordinates (mm, y up),
 // for drawing, snapping and measuring. No DOM, so it also runs in Node.
 //
 //   const d = readDrawing(text);
@@ -195,8 +195,9 @@ function dedupe(snaps) {
  */
 export function readDrawing(text, page) {
   let root;
-  try { root = parseXml(text).children.find((c) => c.tag.startsWith("LightBurn")); } catch (e) { throw new Error("This isn't a LightBurn project file (the XML couldn't be read)."); }
-  if (!root || !/^LightBurn(Project|Shapes)$/.test(root.tag)) throw new Error("This isn't a LightBurn project file (.lbrn2).");
+  try { root = parseXml(text).children.find((c) => /^(LightBurn|MillMage)/.test(c.tag)); } catch (e) { throw new Error("This isn't a LightBurn or MillMage project file (the XML couldn't be read)."); }
+  if (!root || !/^(LightBurn(Project|Shapes)|MillMageProject)$/.test(root.tag)) throw new Error("This isn't a LightBurn (.lbrn2) or MillMage (.mage) project file.");
+  const app = root.tag === "MillMageProject" ? "MillMage" : "LightBurn";
   const mirrored = root.attrs?.MirrorX === "True" || root.attrs?.MirrorY === "True";
 
   const lists = new Map(); // VertID/PrimID -> parsed lists
@@ -207,7 +208,7 @@ export function readDrawing(text, page) {
   function walk(node, m, g, layerOverride) {
     const type = node.attrs.Type;
     const t = mul(m, xformOf(node));
-    const layer = layerOverride ?? Number(node.attrs.CutIndex ?? 0);
+    const layer = layerOverride ?? layerOf(node);
     const P = (x, y) => apply(t, [x, y]);
     switch (type) {
       case "Group": {
@@ -330,12 +331,15 @@ export function readDrawing(text, page) {
     const box = boxOf(pts);
     if (!box) return;
     // the item's bounding box corners and centre are useful snap points for overall sizes
-    items.push({ index, type: node.attrs.Type, layer: Number(node.attrs.CutIndex ?? 0), ...g, box });
+    items.push({ index, type: node.attrs.Type, layer: layerOf(node), ...g, box });
   });
 
   const box = boxOf(items.flatMap((i) => [[i.box[0], i.box[1]], [i.box[2], i.box[3]]]));
-  return { items, box, skipped, mirrored, pages, page: pageIndex, info: projectInfo(root) };
+  return { app, items, box, skipped, mirrored, pages, page: pageIndex, info: projectInfo(root) };
 }
+
+// A shape's layer number: CutIndex in LightBurn, LayerIndex in MillMage.
+const layerOf = (node) => Number(node.attrs.CutIndex ?? node.attrs.LayerIndex ?? 0);
 
 /** "Material/Thickness/Description" (a material name may contain "/") -> { material, thickness, desc }. */
 export function parseLinkPath(s) {
@@ -347,7 +351,8 @@ export function parseLinkPath(s) {
 
 function projectInfo(root) {
   const val = (n, tag) => child(n, tag)?.attrs.Value;
-  const layers = childrenOf(root, "CutSetting").map((c) => ({
+  // LightBurn: <CutSetting> per layer; MillMage: <Layer> (no Material Library link)
+  const layers = [...childrenOf(root, "CutSetting"), ...childrenOf(root, "Layer")].map((c) => ({
     index: Number(val(c, "index")), name: val(c, "name") ?? "", type: c.attrs.type ?? "",
     priority: Number(val(c, "priority") ?? val(c, "index")), link: parseLinkPath(val(c, "LinkPath")),
   })).filter((l) => Number.isInteger(l.index));
