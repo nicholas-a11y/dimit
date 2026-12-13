@@ -1,0 +1,12 @@
+{
+  // Static site only: no Worker script. The files .assetsignore allows are served as they are.
+  "name": "dimit",
+  "compatibility_date": "2026-11-20",
+  "assets": {
+    "directory": "."
+  },
+  "routes": [
+    { "pattern": "dimit.digitools.nz", "custom_domain": true }
+  ],
+  "workers_dev": true
+}

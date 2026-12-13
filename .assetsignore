@@ -1,0 +1,10 @@
+# Only the page is served. Add new page files here.
+*
+!index.html
+!app.js
+!tool.js
+!read.js
+!sample-part.js
+!lib/
+!lib/**
+lib/package.json

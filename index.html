@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dimension it</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px system-ui, sans-serif; display: grid; grid-template-columns: 1fr 270px; grid-template-rows: auto 1fr auto; height: 100vh; }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; border-bottom: 1px solid #ccc; background: #fafafa; }
+  header .sep { width: 1px; height: 24px; background: #ccc; margin: 0 4px; }
+  button { font: inherit; padding: 5px 10px; border: 1px solid #aaa; border-radius: 4px; background: #fff; cursor: pointer; }
+  button.mode[aria-pressed=true] { background: #1a6be0; color: #fff; border-color: #1a6be0; }
+  button kbd { font: 11px ui-monospace, monospace; opacity: .7; margin-left: 4px; }
+  #canvasWrap { position: relative; overflow: hidden; background: #fff; }
+  #canvas { width: 100%; height: 100%; display: block; cursor: crosshair; user-select: none; }
+  #drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(26,107,224,.12); border: 3px dashed #1a6be0; font-size: 20px; pointer-events: none; }
+  #drop.on { display: flex; }
+  aside { border-left: 1px solid #ccc; padding: 10px; overflow: auto; background: #fafafa; }
+  form { display: grid; grid-template-columns: 1fr 90px; gap: 6px 8px; align-items: center; }
+  form input, form select { width: 100%; font: inherit; }
+  form h3, form .full { grid-column: 1 / -1; margin: 8px 0 0; }
+  #send { width: 100%; padding: 10px; font-weight: 600; background: #1a6be0; color: #fff; border-color: #1a6be0; }
+  #list { list-style: none; padding: 0; margin: 4px 0; }
+  #list li { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px; border-bottom: 1px solid #e4e4e4; }
+  #list li button { padding: 0 6px; }
+  footer { grid-column: 1 / -1; padding: 4px 10px 6px; border-top: 1px solid #ccc; background: #fafafa; min-height: 2em; }
+  #snapbar { display: flex; flex-wrap: wrap; gap: 2px 12px; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid #e4e4e4; font-size: 13px; }
+  #snapbar label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; user-select: none; }
+  #snapbar label.disable { margin-left: 8px; }
+  #snapbar.off label:not(.disable) { opacity: .45; }
+  .hint { color: #555; font-size: 12.5px; }
+  #status.error { color: #b00; }
+</style>
+
+<header>
+  <button id="openBtn" type="button">Open project…</button>
+  <input id="file" type="file" accept=".lbrn2" hidden>
+  <span class="sep"></span>
+  <button class="mode" data-mode="h" type="button">Horizontal<kbd>H</kbd></button>
+  <button class="mode" data-mode="v" type="button">Vertical<kbd>V</kbd></button>
+  <button class="mode" data-mode="a" type="button">Aligned<kbd>A</kbd></button>
+  <button class="mode" data-mode="d" type="button">Diameter<kbd>D</kbd></button>
+  <button class="mode" data-mode="r" type="button">Radius<kbd>R</kbd></button>
+  <button class="mode" data-mode="o" type="button">Overall size<kbd>O</kbd></button>
+  <span class="sep"></span>
+  <button id="undo" type="button">Undo<kbd>Ctrl+Z</kbd></button>
+  <button id="clear" type="button">Clear all</button>
+  <button id="fit" type="button">Fit<kbd>F</kbd></button>
+  <span id="fileName" class="hint"></span>
+</header>
+
+<div id="canvasWrap">
+  <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="drop">Drop a .lbrn2 project here</div>
+</div>
+
+<aside>
+  <form id="options" autocomplete="off">
+    <h3>Send to LightBurn</h3>
+    <p class="full hint" id="sendHint">Hold <b>Shift</b> while you click Send, and keep holding it for a moment: the dimensions then land exactly on your drawing instead of in the middle of the bed.</p>
+    <button id="send" class="full" type="button">Send to LightBurn</button>
+
+    <h3>Dimensions (<span id="count">0</span>)</h3>
+    <ul id="list" class="full"></ul>
+
+    <h3>Style</h3>
+    <label for="layer">Layer</label><select id="layer" name="layer"></select>
+    <label for="textSize">Text size (mm)</label><input id="textSize" name="textSize" type="number" min="0.5" step="any">
+    <label for="decimals">Decimals</label><input id="decimals" name="decimals" type="number" min="0" max="4" step="1">
+    <label for="font">Font</label><input id="font" name="font">
+    <label for="arrow">Arrow length (mm)</label><input id="arrow" name="arrow" type="number" min="0" step="any">
+    <label for="gap">Gap to part (mm)</label><input id="gap" name="gap" type="number" min="0" step="any">
+    <label for="extend">Line overshoot (mm)</label><input id="extend" name="extend" type="number" min="0" step="any">
+    <label for="offset">Overall offset (mm)</label><input id="offset" name="offset" type="number" min="0" step="any">
+    <textarea id="dims" name="dims" hidden></textarea>
+  </form>
+  <h3>How to use</h3>
+  <ol class="hint">
+    <li>In LightBurn, save your project, then drop the .lbrn2 file here (or use Open project).</li>
+    <li>Choose a dimension type. Click two points, then click where the dimension line goes. Diameter and Radius: click a circle, then where the label goes. Overall size: click a part.</li>
+    <li>Points snap to the drawing: choose what with the snap bar at the bottom (End, Mid, Cen, Quad, …). The red square and its label show the snap. Hold Alt to click without snapping.</li>
+    <li>Scroll to zoom, drag to pan. Esc cancels, Ctrl+Z undoes.</li>
+    <li>Hold Shift and click Send.</li>
+  </ol>
+  <p class="hint">The dimensions use your drawing's coordinates. If you move the part in LightBurn after saving, save again and reopen it here.</p>
+</aside>
+
+<footer>
+  <div id="snapbar" title="Object snaps: what clicked points snap to. Hold Alt to suspend them."></div>
+  <span id="status">Loading…</span>
+</footer>
+<script type="module" src="app.js"></script>
+</html>

@@ -1,0 +1,467 @@
+// Read a saved LightBurn project (.lbrn2) into plain geometry in project coordinates (mm, y up),
+// for drawing, snapping and measuring. No DOM, so it also runs in Node.
+//
+//   const d = readDrawing(text);
+//   d.items    one per top-level shape (a group is one item):
+//              { index, type, layer, segs, snaps, circles, box }
+//   d.box      [x0, y0, x1, y1] around everything
+//   d.skipped  { type: count } for shapes that can't be drawn
+//
+// segs: { a, b } lines and { a, c0, c1, b } cubic Beziers, points as [x, y].
+// snaps: fixed snap points { p, kind }, kind as in Rhino's object snaps:
+//   "end"   ends of open curves, and corners (vertices next to a straight segment)
+//   "knot"  joins between two Bezier segments (smooth nodes)
+//   "mid"   midpoints of lines and of arcs
+//   "cen"   centres of circles, arcs, rects, polygons and ellipses
+//   "quad"  quadrant points (0, 90, 180, 270 degrees) of circles, arcs and ellipses
+// circles: { c, r } for circles (an Ellipse with equal radii, or a closed all-Bezier path whose
+// points all lie on one circle). arcs: { c, r, a0, sweep } for Bezier segments that are circular arcs.
+// The snaps that depend on the pointer (near, int, perp, tan) are found by findSnap().
+// Paths: VertList, PrimList (incl. LineClosed/LineOpen), and lists shared by VertID/PrimID.
+
+import { parseXml, child, childrenOf } from "./lib/xml.js";
+
+const IDENTITY = [1, 0, 0, 1, 0, 0];
+const mul = (m, n) => [ // m after n
+  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+];
+const apply = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+const xformOf = (node) => {
+  const x = child(node, "XForm");
+  const v = x ? x.text.trim().split(/\s+/).map(Number) : [];
+  return v.length === 6 && v.every(Number.isFinite) ? v : IDENTITY;
+};
+const num = (s) => Number.parseFloat(s);
+const NUM = "(-?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)";
+
+/** VertList text -> [{ x, y, c0?, c1? }]. A lone "c0x1"/"c1x1" (no y) means no control point. */
+export function parseVertList(s) {
+  const out = [];
+  for (const chunk of s.replace(/S/g, "").split("V")) {
+    const m = new RegExp(`^\\s*${NUM}\\s+${NUM}(.*)$`, "s").exec(chunk);
+    if (!m) continue;
+    const v = { x: num(m[1]), y: num(m[2]) };
+    for (const c of m[3].matchAll(new RegExp(`c([01])x${NUM}(?:c\\1y${NUM})?`, "g")))
+      if (c[3] !== undefined) v["c" + c[1]] = { x: num(c[2]), y: num(c[3]) };
+    out.push(v);
+  }
+  return out;
+}
+
+/** PrimList text -> [{ kind: "L" | "B", from, to }], given the vertex count. */
+export function parsePrimList(s, n) {
+  const t = s.trim();
+  if (t === "LineClosed" || t === "LineOpen") {
+    const segs = [];
+    for (let i = 0; i + 1 < n; i++) segs.push({ kind: "L", from: i, to: i + 1 });
+    if (t === "LineClosed" && n > 2) segs.push({ kind: "L", from: n - 1, to: 0 });
+    return segs;
+  }
+  return [...t.matchAll(/([LB])(\d+)\s+(\d+)/g)].map((m) => ({ kind: m[1], from: +m[2], to: +m[3] }));
+}
+
+// Bezier helpers
+const bez = (s, t) => {
+  const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+  return [a * s.a[0] + b * s.c0[0] + c * s.c1[0] + d * s.b[0], a * s.a[1] + b * s.c0[1] + c * s.c1[1] + d * s.b[1]];
+};
+/** Points along a segment, start included, end excluded unless `last`. */
+export function flatten(s, steps = 16) {
+  if (!s.c0) return [s.a, s.b];
+  const pts = [];
+  for (let i = 0; i <= steps; i++) pts.push(bez(s, i / steps));
+  return pts;
+}
+
+function boxOf(points) {
+  if (!points.length) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of points) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
+  return [x0, y0, x1, y1];
+}
+
+// A circle drawn as a closed path of Beziers: every vertex and every curve midpoint lies on one circle.
+function circleFromPiece(piece) {
+  if (piece.length < 2 || !piece.every((s) => s.c0)) return null;
+  const pts = piece.flatMap((s) => [s.a, bez(s, 0.5)]);
+  const c = [pts.reduce((t, p) => t + p[0], 0) / pts.length, pts.reduce((t, p) => t + p[1], 0) / pts.length];
+  const ds = pts.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1]));
+  const r = ds.reduce((t, d) => t + d, 0) / ds.length;
+  return r > 0 && ds.every((d) => Math.abs(d - r) < Math.max(0.005 * r, 0.001)) ? { c, r } : null;
+}
+
+const near = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
+
+// Split segments into pieces (runs joined end to end); a piece is closed if it ends where it starts.
+function pieces(segs) {
+  const out = [];
+  let cur = [];
+  for (const s of segs) {
+    if (cur.length && !near(cur.at(-1).b, s.a)) { out.push(cur); cur = []; }
+    cur.push(s);
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+const TAU = 2 * Math.PI;
+const angleOf = (c, p) => Math.atan2(p[1] - c[1], p[0] - c[0]);
+/** Is angle t on the arc that starts at a0 and turns by sweep (radians, signed)? */
+export function onArc(arc, t) {
+  const d = arc.sweep >= 0 ? t - arc.a0 : arc.a0 - t;
+  return ((d % TAU) + TAU) % TAU <= Math.abs(arc.sweep) + 1e-9;
+}
+
+// A Bezier segment that is a circular arc: the circle through its ends and midpoint also passes
+// through its quarter points. Returns { c, r, a0, sweep } or null.
+function arcOf(s) {
+  if (!s.c0) return null;
+  const [a, m, b] = [s.a, bez(s, 0.5), s.b];
+  const d = 2 * (a[0] * (m[1] - b[1]) + m[0] * (b[1] - a[1]) + b[0] * (a[1] - m[1]));
+  const chord = Math.hypot(b[0] - a[0], b[1] - a[1]) || Math.hypot(m[0] - a[0], m[1] - a[1]);
+  if (Math.abs(d) < 1e-9 * chord * chord) return null; // straight
+  const sq = (p) => p[0] * p[0] + p[1] * p[1];
+  let c = [(sq(a) * (m[1] - b[1]) + sq(m) * (b[1] - a[1]) + sq(b) * (a[1] - m[1])) / d,
+    (sq(a) * (b[0] - m[0]) + sq(m) * (a[0] - b[0]) + sq(b) * (m[0] - a[0])) / d];
+  // A Bezier only approximates an arc, but its end tangents are exact: where the normals at the
+  // two ends meet is the true centre (unless they are parallel, as for a half circle).
+  const ta = [s.c0[0] - a[0], s.c0[1] - a[1]], tb = [b[0] - s.c1[0], b[1] - s.c1[1]];
+  const den = ta[0] * tb[1] - ta[1] * tb[0];
+  if (Math.abs(den) > 1e-6 * Math.hypot(...ta) * Math.hypot(...tb)) {
+    // a + u * (-ta.y, ta.x) = b + v * (-tb.y, tb.x)
+    const u = ((b[0] - a[0]) * tb[0] + (b[1] - a[1]) * tb[1]) / den;
+    const n = [a[0] - u * ta[1], a[1] + u * ta[0]];
+    if (Math.hypot(n[0] - c[0], n[1] - c[1]) < 0.01 * Math.hypot(a[0] - c[0], a[1] - c[1])) c = n;
+  }
+  const r = Math.hypot(a[0] - c[0], a[1] - c[1]);
+  if (!(r > 0) || r > 1000 * chord) return null; // all but straight
+  if (![0.25, 0.75].every((t) => { const q = bez(s, t); return Math.abs(Math.hypot(q[0] - c[0], q[1] - c[1]) - r) < Math.max(0.002 * r, 0.001); })) return null;
+  const a0 = angleOf(c, a), am = angleOf(c, m), ab = angleOf(c, b);
+  // the sweep goes from a to b through m
+  let half = ((am - a0) % TAU + TAU) % TAU; // a -> m counter-clockwise
+  let sweep = ((ab - a0) % TAU + TAU) % TAU || TAU;
+  if (half > sweep) sweep -= TAU; // m isn't on the counter-clockwise way: it turns clockwise
+  return { c, r, a0, sweep };
+}
+
+// Fixed snaps, circles and arcs of one shape's segments, appended to g.
+function analyse(segs, g, findCircles = true) {
+  for (const piece of pieces(segs)) {
+    const closed = piece.length > 1 && near(piece[0].a, piece.at(-1).b);
+    const kind = (s, t) => (!s || !t ? "end" : s.c0 && t.c0 ? "knot" : "end"); // vertex between s and t
+    piece.forEach((s, i) => {
+      const prev = i ? piece[i - 1] : closed ? piece.at(-1) : null;
+      g.snaps.push({ p: s.a, kind: kind(prev, s) });
+      if (!s.c0) g.snaps.push({ p: [(s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2], kind: "mid" });
+    });
+    if (!closed) g.snaps.push({ p: piece.at(-1).b, kind: "end" });
+    const circle = findCircles && closed ? circleFromPiece(piece) : null;
+    if (circle) { addCircle(g, circle); continue; }
+    for (const s of piece) {
+      const arc = arcOf(s);
+      if (!arc) continue;
+      g.arcs.push(arc);
+      const am = arc.a0 + arc.sweep / 2;
+      g.snaps.push({ p: arc.c, kind: "cen" }, { p: [arc.c[0] + arc.r * Math.cos(am), arc.c[1] + arc.r * Math.sin(am)], kind: "mid" });
+      for (let k = 0; k < 4; k++)
+        if (onArc(arc, (k * Math.PI) / 2)) g.snaps.push({ p: [arc.c[0] + arc.r * [1, 0, -1, 0][k], arc.c[1] + arc.r * [0, 1, 0, -1][k]], kind: "quad" });
+    }
+  }
+}
+function addCircle(g, c) {
+  g.circles.push(c);
+  g.snaps.push({ p: c.c, kind: "cen" });
+  for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) g.snaps.push({ p: [c.c[0] + dx * c.r, c.c[1] + dy * c.r], kind: "quad" });
+}
+// One snap per kind and place.
+function dedupe(snaps) {
+  const seen = new Set();
+  return snaps.filter((s) => {
+    const key = `${s.kind} ${Math.round(s.p[0] * 1e5)} ${Math.round(s.p[1] * 1e5)}`;
+    return !seen.has(key) && seen.add(key);
+  });
+}
+
+/** Read .lbrn2 text. Throws a readable message if it isn't a LightBurn project. */
+export function readDrawing(text) {
+  let root;
+  try { root = parseXml(text).children.find((c) => c.tag.startsWith("LightBurn")); } catch (e) { throw new Error("This isn't a LightBurn project file (the XML couldn't be read)."); }
+  if (!root || !/^LightBurn(Project|Shapes)$/.test(root.tag)) throw new Error("This isn't a LightBurn project file (.lbrn2).");
+  const mirrored = root.attrs?.MirrorX === "True" || root.attrs?.MirrorY === "True";
+
+  const lists = new Map(); // VertID/PrimID -> parsed lists
+  const skipped = {};
+  const items = [];
+
+  // Geometry of one shape, appended to `g` ({ segs, snaps, circles, texts }).
+  function walk(node, m, g, layerOverride) {
+    const type = node.attrs.Type;
+    const t = mul(m, xformOf(node));
+    const layer = layerOverride ?? Number(node.attrs.CutIndex ?? 0);
+    const P = (x, y) => apply(t, [x, y]);
+    switch (type) {
+      case "Group": {
+        const kids = child(node, "Children");
+        for (const c of kids ? childrenOf(kids, "Shape") : []) walk(c, t, g);
+        break;
+      }
+      case "Rect": {
+        const first = g.segs.length;
+        const w = num(node.attrs.W) / 2, h = num(node.attrs.H) / 2;
+        const cr = Math.min(Math.max(num(node.attrs.Cr ?? 0) || 0, 0), w, h);
+        const k = 0.5523 * cr;
+        const corners = [[-w, -h], [w, -h], [w, h], [-w, h]];
+        if (cr <= 0) for (let i = 0; i < 4; i++) g.segs.push({ a: P(...corners[i]), b: P(...corners[(i + 1) % 4]), layer });
+        else {
+          // straight sides with quarter-circle corners, counter-clockwise from the bottom edge
+          const L = (x0, y0, x1, y1) => g.segs.push({ a: P(x0, y0), b: P(x1, y1), layer });
+          const C = (x0, y0, ax, ay, bx, by, x1, y1) => g.segs.push({ a: P(x0, y0), c0: P(ax, ay), c1: P(bx, by), b: P(x1, y1), layer });
+          L(-w + cr, -h, w - cr, -h); C(w - cr, -h, w - cr + k, -h, w, -h + cr - k, w, -h + cr);
+          L(w, -h + cr, w, h - cr); C(w, h - cr, w, h - cr + k, w - cr + k, h, w - cr, h);
+          L(w - cr, h, -w + cr, h); C(-w + cr, h, -w + cr - k, h, -w, h - cr + k, -w, h - cr);
+          L(-w, h - cr, -w, -h + cr); C(-w, -h + cr, -w, -h + cr - k, -w + cr - k, -h, -w + cr, -h);
+        }
+        analyse(g.segs.slice(first), g);
+        g.snaps.push({ p: P(0, 0), kind: "cen" });
+        break;
+      }
+      case "Polygon": {
+        // Saved without points: N corners on the ellipse Rx x Ry, corner k at angle
+        // 90 + 180/N + k*360/N degrees, so one side is centred on +y (checked against LightBurn's Convert to Path).
+        const rx = num(node.attrs.Rx), ry = num(node.attrs.Ry), n = Math.round(num(node.attrs.N));
+        if (!(n >= 3 && rx > 0 && ry > 0)) { skipped.Polygon = (skipped.Polygon ?? 0) + 1; break; }
+        const corners = Array.from({ length: n }, (_, i) => {
+          const a = Math.PI / 2 + Math.PI / n + (i * 2 * Math.PI) / n;
+          return [rx * Math.cos(a), ry * Math.sin(a)];
+        });
+        for (let i = 0; i < n; i++) {
+          const a = corners[i], b = corners[(i + 1) % n];
+          g.segs.push({ a: P(...a), b: P(...b), layer });
+        }
+        analyse(g.segs.slice(-n), g);
+        g.snaps.push({ p: P(0, 0), kind: "cen" });
+        break;
+      }
+      case "Ellipse": {
+        const rx = num(node.attrs.Rx), ry = num(node.attrs.Ry), k = 0.5523;
+        const C = (x0, y0, ax, ay, bx, by, x1, y1) => g.segs.push({ a: P(x0, y0), c0: P(ax, ay), c1: P(bx, by), b: P(x1, y1), layer });
+        C(rx, 0, rx, k * ry, k * rx, ry, 0, ry); C(0, ry, -k * rx, ry, -rx, k * ry, -rx, 0);
+        C(-rx, 0, -rx, -k * ry, -k * rx, -ry, 0, -ry); C(0, -ry, k * rx, -ry, rx, -k * ry, rx, 0);
+        g.snaps.push({ p: P(0, 0), kind: "cen" });
+        for (const [x, y] of [[rx, 0], [0, ry], [-rx, 0], [0, -ry]]) g.snaps.push({ p: P(x, y), kind: "quad" });
+        // a circle if the radii are equal and the transform keeps it round (no skew or uneven scale)
+        const sx = Math.hypot(t[0], t[1]), sy = Math.hypot(t[2], t[3]), dot = t[0] * t[2] + t[1] * t[3];
+        if (Math.abs(rx * sx - ry * sy) < 1e-6 * Math.max(1, rx * sx) && Math.abs(dot) < 1e-9 * sx * sy + 1e-12)
+          addCircle(g, { c: P(0, 0), r: rx * sx });
+        break;
+      }
+      case "Path": {
+        const vid = node.attrs.VertID, pid = node.attrs.PrimID;
+        const vl = child(node, "VertList"), pl = child(node, "PrimList");
+        let verts = vl ? parseVertList(vl.text) : vid !== undefined ? lists.get("v" + vid) : undefined;
+        if (vl && vid !== undefined) lists.set("v" + vid, verts);
+        if (!verts) { skipped["Path (missing points)"] = (skipped["Path (missing points)"] ?? 0) + 1; break; }
+        let prims = pl ? pl.text : pid !== undefined ? lists.get("p" + pid) : undefined;
+        if (pl && pid !== undefined) lists.set("p" + pid, prims);
+        const segs = parsePrimList(prims ?? "", verts.length).filter((s) => verts[s.from] && verts[s.to]);
+        const world = segs.map((s) => {
+          const a = verts[s.from], b = verts[s.to];
+          const seg = { a: P(a.x, a.y), b: P(b.x, b.y), layer };
+          if (s.kind === "B") { const c0 = a.c0 ?? a, c1 = b.c1 ?? b; seg.c0 = P(c0.x, c0.y); seg.c1 = P(c1.x, c1.y); }
+          return seg;
+        });
+        g.segs.push(...world);
+        analyse(world, g);
+        break;
+      }
+      case "Text": {
+        // Drawn from LightBurn's saved outline (BackupPath), when there is one; not snapped to.
+        const bp = child(node, "BackupPath");
+        if (bp) {
+          const sub = { segs: [], snaps: [], circles: [], arcs: [], texts: [] };
+          walk({ ...bp, attrs: { ...bp.attrs, Type: "Path" } }, m, sub, layer);
+          g.texts.push(...sub.segs);
+        } else skipped["Text without outline"] = (skipped["Text without outline"] ?? 0) + 1;
+        break;
+      }
+      case "Bitmap": {
+        const w = num(node.attrs.W) / 2, h = num(node.attrs.H) / 2;
+        const c = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => P(x, y));
+        for (let i = 0; i < 4; i++) g.texts.push({ a: c[i], b: c[(i + 1) % 4], layer });
+        break;
+      }
+      default: {
+        // Other shapes (Star, QR code, ...): use their saved outline if they have one.
+        const bp = child(node, "BackupPath");
+        if (bp) walk({ ...bp, attrs: { ...bp.attrs, Type: "Path" } }, m, g, layer);
+        else skipped[type] = (skipped[type] ?? 0) + 1;
+      }
+    }
+  }
+
+  childrenOf(root, "Shape").forEach((node, index) => {
+    const g = { segs: [], snaps: [], circles: [], arcs: [], texts: [] };
+    walk(node, IDENTITY, g);
+    g.snaps = dedupe(g.snaps);
+    const pts = [...g.segs, ...g.texts].flatMap((s) => flatten(s, 8));
+    const box = boxOf(pts);
+    if (!box) return;
+    // the item's bounding box corners and centre are useful snap points for overall sizes
+    items.push({ index, type: node.attrs.Type, layer: Number(node.attrs.CutIndex ?? 0), ...g, box });
+  });
+
+  const box = boxOf(items.flatMap((i) => [[i.box[0], i.box[1]], [i.box[2], i.box[3]]]));
+  return { items, box, skipped, mirrored };
+}
+
+// ---------- queries used by the page ----------
+
+const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+
+/** Distance from p to a line segment a-b. */
+export function distToSegment(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+  const t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0;
+  return Math.sqrt(dist2(p, [a[0] + t * dx, a[1] + t * dy]));
+}
+
+/** Distance from p to the drawn outline of an item. */
+export function distToItem(p, item) {
+  let best = Infinity;
+  for (const s of item.segs) {
+    const pts = flatten(s, 12);
+    for (let i = 0; i + 1 < pts.length; i++) best = Math.min(best, distToSegment(p, pts[i], pts[i + 1]));
+  }
+  return best;
+}
+
+export const SNAP_KINDS = ["end", "near", "mid", "cen", "int", "perp", "tan", "quad", "knot"];
+
+const bezD = (s, t) => { // derivative of a cubic Bezier
+  const u = 1 - t, a = 3 * u * u, b = 6 * u * t, c = 3 * t * t;
+  return [a * (s.c0[0] - s.a[0]) + b * (s.c1[0] - s.c0[0]) + c * (s.b[0] - s.c1[0]),
+    a * (s.c0[1] - s.a[1]) + b * (s.c1[1] - s.c0[1]) + c * (s.b[1] - s.c1[1])];
+};
+const fine = new WeakMap(); // segment -> finely flattened points, for near/int
+const fineOf = (s) => fine.get(s) ?? fine.set(s, flatten(s, 64)).get(s);
+const segBox = (s) => boxOf(s.c0 ? [s.a, s.b, s.c0, s.c1] : [s.a, s.b]); // the hull contains the curve
+// Roots in [0, 1] of f along a Bezier: sign changes between samples, then bisection.
+function roots(f) {
+  const out = [], N = 48;
+  let t0 = 0, f0 = f(0);
+  for (let i = 1; i <= N; i++) {
+    const t1 = i / N, f1 = f(t1);
+    if (f0 === 0) out.push(t0);
+    else if (f0 * f1 < 0) {
+      let lo = t0, hi = t1, flo = f0;
+      for (let k = 0; k < 40; k++) { const mid = (lo + hi) / 2, fm = f(mid); if (flo * fm <= 0) hi = mid; else { lo = mid; flo = fm; } }
+      out.push((lo + hi) / 2);
+    }
+    t0 = t1; f0 = f1;
+  }
+  if (f0 === 0) out.push(1);
+  return out;
+}
+function segIntersect(p, q, r, s) { // segments p-q and r-s
+  const d = (q[0] - p[0]) * (s[1] - r[1]) - (q[1] - p[1]) * (s[0] - r[0]);
+  if (Math.abs(d) < 1e-12) return null;
+  const t = ((r[0] - p[0]) * (s[1] - r[1]) - (r[1] - p[1]) * (s[0] - r[0])) / d;
+  const u = ((r[0] - p[0]) * (q[1] - p[1]) - (r[1] - p[1]) * (q[0] - p[0])) / d;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])] : null;
+}
+
+/**
+ * The object snap for the pointer at p, like Rhino's: { p, kind } or null.
+ *   on    the kinds that are switched on (a Set or array of SNAP_KINDS)
+ *   from  the point picked before, for perp and tan (or null)
+ *   tol   how far from p a snap may be (mm)
+ * The nearest point snap within tol wins (end, mid, cen, int, perp, tan, quad, knot). If there is
+ * none, hovering on a circle or arc's outline snaps to its centre (cen); failing that, near.
+ */
+export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null } = {}) {
+  on = new Set(on);
+  let best = null, bestD = tol * (1 + 1e-9);
+  // the first offer wins a tie (a corner that is also an arc's quadrant is reported as "end")
+  const offer = (q, kind, d = Math.sqrt(dist2(p, q))) => { if (d < bestD) { bestD = d; best = { p: q, kind }; } };
+  const items = drawing.items.filter((it) => !(p[0] < it.box[0] - tol || p[0] > it.box[2] + tol || p[1] < it.box[1] - tol || p[1] > it.box[3] + tol));
+  // segments near p, for the snaps that depend on the curve under the pointer
+  const segs = items.flatMap((it) => it.segs).filter((s) => { const b = segBox(s); return !(p[0] < b[0] - tol || p[0] > b[2] + tol || p[1] < b[1] - tol || p[1] > b[3] + tol); });
+
+  for (const it of items) for (const s of it.snaps) if (on.has(s.kind)) offer(s.p, s.kind);
+  if (on.has("int")) {
+    // only the short pieces of each curve that pass within tol of p can cross there
+    const nearP = (a, b) => !(Math.max(a[0], b[0]) < p[0] - tol || Math.min(a[0], b[0]) > p[0] + tol || Math.max(a[1], b[1]) < p[1] - tol || Math.min(a[1], b[1]) > p[1] + tol);
+    const spans = segs.map((s) => { const f = fineOf(s), out = []; for (let i = 0; i + 1 < f.length; i++) if (nearP(f[i], f[i + 1])) out.push([f[i], f[i + 1]]); return out; });
+    const atEnd = (s, x) => dist2(s.a, x) < 1e-8 || dist2(s.b, x) < 1e-8;
+    for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++)
+      for (const [a0, a1] of spans[i]) for (const [b0, b1] of spans[j]) {
+        const x = segIntersect(a0, a1, b0, b1);
+        // a join, where both segments end, is an "end", not an intersection
+        if (x && !(atEnd(segs[i], x) && atEnd(segs[j], x))) offer(x, "int");
+      }
+  }
+  if (from && (on.has("perp") || on.has("tan"))) for (const s of segs) {
+    if (!s.c0) {
+      if (!on.has("perp")) continue;
+      const dx = s.b[0] - s.a[0], dy = s.b[1] - s.a[1], l = dx * dx + dy * dy;
+      const t = l ? ((from[0] - s.a[0]) * dx + (from[1] - s.a[1]) * dy) / l : -1;
+      if (t >= 0 && t <= 1) offer([s.a[0] + t * dx, s.a[1] + t * dy], "perp");
+      continue;
+    }
+    const rel = (t) => { const q = bez(s, t); return [q[0] - from[0], q[1] - from[1]]; };
+    if (on.has("perp")) for (const t of roots((t) => { const v = rel(t), d = bezD(s, t); return v[0] * d[0] + v[1] * d[1]; })) offer(bez(s, t), "perp");
+    if (on.has("tan")) for (const t of roots((t) => { const v = rel(t), d = bezD(s, t); return v[0] * d[1] - v[1] * d[0]; })) {
+      const q = bez(s, t);
+      if (dist2(q, from) > 1e-8) offer(q, "tan");
+    }
+  }
+ // Hovering on a circle or arc's outline gives its centre, unless a point above was in reach.
+  if (!best && on.has("cen")) {
+    bestD = tol;
+    for (const it of items) for (const c of [...it.circles, ...it.arcs]) {
+      const edge = Math.abs(Math.sqrt(dist2(p, c.c)) - c.r);
+      if (edge <= bestD && (!("a0" in c) || onArc(c, angleOf(c.c, p)))) { bestD = edge; best = { p: c.c, kind: "cen" }; }
+    }
+  }
+  if (!best && on.has("near")) {
+    let nd = tol;
+    for (const s of segs) {
+      const pts = fineOf(s);
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+        const t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0;
+        const q = [a[0] + t * dx, a[1] + t * dy], d = Math.sqrt(dist2(p, q));
+        if (d <= nd) { nd = d; best = { p: q, kind: "near" }; }
+      }
+    }
+  }
+  return best;
+}
+
+/** The circle whose outline is nearest p (within tol), or that contains p; null if none. */
+export function nearestCircle(drawing, p, tol) {
+  let best = null, bestD = Infinity;
+  for (const it of drawing.items) for (const c of it.circles) {
+    const edge = Math.abs(Math.sqrt(dist2(p, c.c)) - c.r);
+    const inside = Math.sqrt(dist2(p, c.c)) < c.r;
+    const d = edge <= tol ? edge : inside ? tol + c.r : Infinity; // outline first, then smallest containing circle
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  return best;
+}
+
+/** The top-level item whose outline is nearest p (within tol), else the smallest whose box contains p. */
+export function nearestItem(drawing, p, tol) {
+  let best = null, bestD = tol;
+  for (const it of drawing.items) {
+    if (p[0] < it.box[0] - tol || p[0] > it.box[2] + tol || p[1] < it.box[1] - tol || p[1] > it.box[3] + tol) continue;
+    const d = distToItem(p, it);
+    if (d <= bestD) { bestD = d; best = it; }
+  }
+  if (best) return best;
+  const area = (b) => (b[2] - b[0]) * (b[3] - b[1]);
+  const inside = drawing.items.filter((it) => p[0] >= it.box[0] && p[0] <= it.box[2] && p[1] >= it.box[1] && p[1] <= it.box[3]);
+  return inside.sort((a, b) => area(a.box) - area(b.box))[0] ?? null;
+}

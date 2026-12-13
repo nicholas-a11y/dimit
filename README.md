@@ -1,0 +1,69 @@
+# Dimension it: a LightBurn web tool
+
+Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click the points to measure, then send the dimensions back to LightBurn. If you hold **Shift** while sending, they land exactly on the part, on their own layer.
+
+**Use it at <https://dimit.digitools.nz>.** In LightBurn, add that address under **Web Tools > Manage User Tools**, then open it from the Web Tools menu.
+
+## Use it
+
+1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open project…**.
+2. Pick a dimension type, then click on the drawing:
+   - **Horizontal (H), Vertical (V), Aligned (A):** click two points, then click where the dimension line goes. All three clicks snap (see **Snaps** below), so you can line a dimension up with another feature.
+   - **Diameter (D), Radius (R):** click a circle or round hole, then click where the label goes. A click outside the circle gives a leader with the text beside it. A click inside puts the dimension across the circle.
+   - **Overall size (O):** click a part. Its width and height are added, offset from the part by **Overall offset**.
+   - Diameter and Radius label positions snap too.
+   - Scroll to zoom and drag to pan. **Esc** cancels the current pick, **Ctrl+Z** undoes and **F** fits the view. Remove single dimensions with × in the list.
+3. **Hold Shift and click Send to LightBurn.** Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed.
+
+### Snaps
+
+The bar at the bottom works like Rhino's object snaps. A red square and a label show the snap a click will take. Hold **Alt** to click without snapping, or tick **Disable**. Your choice is remembered.
+
+| Snap | Snaps to | On by default |
+| --- | --- | --- |
+| End | Ends of open lines and curves, and corners (any node next to a straight segment) | yes |
+| Near | Any point on a line or curve. Used only when no other snap is in reach. | no |
+| Mid | Midpoints of straight segments and of arcs | yes |
+| Cen | Centres of circles, arcs, rectangles, polygons and ellipses. Hovering a circle's or arc's outline also gives its centre, when no point is closer. | yes |
+| Int | Where two lines or curves cross (not where they simply join) | yes |
+| Perp | Second point only: the foot of the perpendicular from the first point to a line or curve | yes |
+| Tan | Second point only: the tangent point from the first point to a circle, arc or curve | yes |
+| Quad | 0°, 90°, 180° and 270° points of circles, ellipses and arcs (only those on the arc) | yes |
+| Knot | Smooth nodes where two Bezier segments meet (traced or imported curves) | no |
+
+The nearest snap within 10 screen pixels wins. Arcs are recognised in Bezier segments that are circular (rounded rectangle corners, slots, fillets), and their centre and midpoint are exact.
+
+The dimensions use the coordinates in the saved file. If you move the part after saving, save again and reopen it here.
+
+## What it makes
+
+- Each dimension is a **group** of lines, closed arrowheads and editable text, so you can move or delete it as one in LightBurn.
+- **Layer:** T1 by default, so dimensions are never cut or engraved unless you enable that layer. Any C-layer or T2 can be chosen.
+- **Style:** text 3 mm Arial, 1 decimal, 2.5 mm arrows, a 2 mm gap to the part and 1.5 mm overshoot. All of these can be changed, and the page remembers your style.
+- **Units:** mm, numbers only (`80.0`, `Ø8.0`, `R6.0`).
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `index.html`, `app.js` | The page: loading, drawing, the snap bar, picking, hand-off. |
+| `read.js` | Reads a saved `.lbrn2` into geometry in project coordinates: rects, ellipses, polygons, paths (lines, Beziers, shared lists), groups, text outlines and bitmap frames. Finds snap points, circles and arcs; `findSnap` picks the object snap under the pointer. |
+| `tool.js` | Turns the list of dimensions (the hidden `dims` field) into the `.lbrn2` file (`makeFile`). |
+| `sample-part.js` | The example part shown at start. |
+| `lib/` | The library that writes and checks `.lbrn2` files. |
+| `wrangler.jsonc`, `.assetsignore` | Hosting: Cloudflare serves the files that `.assetsignore` allows, at dimit.digitools.nz. |
+
+## Develop
+
+Serve the folder with any static web server (ES modules don't load from `file://`), for example `npx serve .`, and add its address in LightBurn under Web Tools > Manage User Tools. There is no server code.
+
+Pushing to `main` deploys automatically with Cloudflare Workers Builds (deploy command `npx wrangler deploy`). A new page file must also be added to `.assetsignore`, or it won't be served.
+
+## Not yet
+
+- Angle dimensions.
+- Snapping to text outlines and bitmap frames.
+- Apparent intersections (where extended lines would meet), such as the sharp corner of a rounded rectangle.
+- Inch units, and text that doesn't fit between short extension lines (the arrows flip outside, but the text stays centred).
+- Mirrored projects (MirrorX/MirrorY) are loaded, but you get a warning: check the result.
+- Polygons, stars, QR codes and other special shapes are drawn from their saved outline when there is one; otherwise they're skipped and listed in the status bar.
