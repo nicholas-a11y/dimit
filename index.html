@@ -36,6 +36,18 @@
   #snapbar.off label:not(.disable) { opacity: .45; }
   .hint { color: #555; font-size: 12.5px; }
   #status.error { color: #b00; }
+  details#tbPanel { margin-top: 10px; border-top: 1px solid #ddd; padding-top: 6px; }
+  details#tbPanel summary { font-weight: 600; cursor: pointer; padding: 4px 0; }
+  #tbSet { border: 0; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+  #tbSet[disabled] { opacity: .45; }
+  #tbSet .line { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 6px; }
+  #tbSet select, #tbSet input:not([type=checkbox]), #tbSet textarea { width: 100%; font: inherit; }
+  .tbrow { display: grid; grid-template-columns: 18px 82px 1fr; align-items: center; gap: 2px 4px; }
+  .tbrow > label { font-size: 12.5px; }
+  .tbrow.off > label, .tbrow.off > :last-child { opacity: .45; }
+  .tbrow .stack { display: grid; gap: 3px; }
+  .tbrow button { padding: 2px 8px; font-size: 12.5px; }
+  .fromfile { display: block; font-size: 10.5px; color: #1a6be0; }
 </style>
 
 <header>
@@ -57,6 +69,7 @@
   <button id="clear" type="button">Clear all</button>
   <button id="fit" type="button">Fit<kbd>F</kbd></button>
   <span id="fileName" class="hint"></span>
+  <label id="pageWrap" class="hint" hidden title="This project has pages: choose the one to dimension">Page <select id="page"></select></label>
 </header>
 
 <div id="canvasWrap">
@@ -88,10 +101,23 @@
     <label for="extend">Line overshoot (mm)</label><input id="extend" name="extend" type="number" min="0" step="any">
     <label for="offset">Overall offset (mm)</label><input id="offset" name="offset" type="number" min="0" step="any">
     <textarea id="dims" name="dims" hidden></textarea>
+    <textarea id="tb" name="tb" hidden></textarea>
   </form>
+  <details id="tbPanel">
+    <summary>Title block</summary>
+    <label><input type="checkbox" id="tbOn"> Use a title block</label>
+    <fieldset id="tbSet" disabled>
+      <div class="line"><label for="tbTemplate">Template</label><select id="tbTemplate"></select></div>
+      <div class="line"><label for="tbPage">Page</label><select id="tbPage"></select></div>
+      <label title="Adds the frame and title block to the file, as one more group on the dimensions' layer"><input type="checkbox" id="tbSend"> Also send it to LightBurn</label>
+      <p class="hint" id="tbScale"></p>
+      <p class="hint">Untick a field to leave it out of the title block. Your template, company, logo, name, units and tolerance are remembered; the rest comes from each project.</p>
+      <div id="tbFields"></div>
+    </fieldset>
+  </details>
   <h3>How to use</h3>
   <ol class="hint">
-    <li>In LightBurn, save your project, then drop the .lbrn2 file here (or use Open project).</li>
+    <li>In LightBurn, save your project, then drop the .lbrn2 file here (or use Open project). A project with pages opens on the page that was showing; pick another from <b>Page</b> at the top. To keep dimensions off your part&#8217;s page, duplicate the page in LightBurn first and dimension the copy.</li>
     <li>Choose a dimension type. Click two points, then click where the dimension line goes. Angle: click two lines (or three points), then where the arc goes. Diameter and Radius: click a circle, then where the label goes. Leader: click where the arrow points, then where the text goes, and type. Overall size: click a part.</li>
     <li>Select (S or Esc): click a dimension, then drag its handles to move its end points, its line or its text. Double-click or Enter changes the text; Delete removes it.</li>
     <li>Points snap to the drawing: choose what with the snap bar at the bottom (End, Mid, Cen, Quad, …). The red square and its label show the snap. Hold Alt to click without snapping.</li>

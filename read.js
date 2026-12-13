@@ -6,6 +6,9 @@
 //              { index, type, layer, segs, snaps, circles, box }
 //   d.box      [x0, y0, x1, y1] around everything
 //   d.skipped  { type: count } for shapes that can't be drawn
+//   d.info     { notes, materialHeight, layers: [{ index, name, type, priority, link }] }: what the
+//              project says about itself. link: { material, thickness, desc } for a layer assigned
+//              from the Material Library (thickness null when the entry has none), else null.
 //
 // segs: { a, b } lines and { a, c0, c1, b } cubic Beziers, points as [x, y].
 // snaps: fixed snap points { p, kind }, kind as in Rhino's object snaps:
@@ -184,8 +187,13 @@ function dedupe(snaps) {
   });
 }
 
-/** Read .lbrn2 text. Throws a readable message if it isn't a LightBurn project. */
-export function readDrawing(text) {
+/**
+ * Read .lbrn2 text. Throws a readable message if it isn't a LightBurn project.
+ * A project with pages (LightBurn 2.2+) keeps page 0 as its top-level shapes and every other page
+ * as a top-level Group with SubType="Page". Only one page is read: `page` (an index into `pages`),
+ * by default the page that was showing when the project was saved (CurrentPage).
+ */
+export function readDrawing(text, page) {
   let root;
   try { root = parseXml(text).children.find((c) => c.tag.startsWith("LightBurn")); } catch (e) { throw new Error("This isn't a LightBurn project file (the XML couldn't be read)."); }
   if (!root || !/^LightBurn(Project|Shapes)$/.test(root.tag)) throw new Error("This isn't a LightBurn project file (.lbrn2).");
@@ -301,9 +309,22 @@ export function readDrawing(text) {
     }
   }
 
-  childrenOf(root, "Shape").forEach((node, index) => {
+  const top = childrenOf(root, "Shape");
+  const isPage = (n) => n.attrs.Type === "Group" && n.attrs.SubType === "Page";
+  const groups = top.filter(isPage);
+  const pageShapes = [top.filter((n) => !isPage(n)), ...groups.map((g) => { const k = child(g, "Children"); return k ? childrenOf(k, "Shape") : []; })];
+  const pages = pageShapes.map((list, i) => ({
+    index: i, name: (i ? groups[i - 1].attrs.Name : root.attrs.Page0Name) || `Page ${i + 1}`, shapes: list.length,
+  }));
+  const current = Number(root.attrs.CurrentPage);
+  const pick = Number.isInteger(page) ? page : Number.isInteger(current) ? current : 0;
+  const pageIndex = pick >= 0 && pick < pages.length ? pick : 0;
+  // a page group's own XForm is the identity, but apply it anyway
+  const pageXf = pageIndex ? xformOf(groups[pageIndex - 1]) : IDENTITY;
+
+  pageShapes[pageIndex].forEach((node, index) => {
     const g = { segs: [], snaps: [], circles: [], arcs: [], texts: [] };
-    walk(node, IDENTITY, g);
+    walk(node, pageXf, g);
     g.snaps = dedupe(g.snaps);
     const pts = [...g.segs, ...g.texts].flatMap((s) => flatten(s, 8));
     const box = boxOf(pts);
@@ -313,7 +334,35 @@ export function readDrawing(text) {
   });
 
   const box = boxOf(items.flatMap((i) => [[i.box[0], i.box[1]], [i.box[2], i.box[3]]]));
-  return { items, box, skipped, mirrored };
+  return { items, box, skipped, mirrored, pages, page: pageIndex, info: projectInfo(root) };
+}
+
+/** "Material/Thickness/Description" (a material name may contain "/") -> { material, thickness, desc }. */
+export function parseLinkPath(s) {
+  const m = /^(.*)\/(-?\d+(?:\.\d+)?)\/(.*)$/s.exec(s ?? "");
+  if (!m || !m[1]) return null;
+  const t = Number(m[2]);
+  return { material: m[1], thickness: t > 0 ? t : null, desc: m[3] };
+}
+
+function projectInfo(root) {
+  const val = (n, tag) => child(n, tag)?.attrs.Value;
+  const layers = childrenOf(root, "CutSetting").map((c) => ({
+    index: Number(val(c, "index")), name: val(c, "name") ?? "", type: c.attrs.type ?? "",
+    priority: Number(val(c, "priority") ?? val(c, "index")), link: parseLinkPath(val(c, "LinkPath")),
+  })).filter((l) => Number.isInteger(l.index));
+  const mh = Number(root.attrs?.MaterialHeight);
+  return { notes: child(root, "Notes")?.attrs.Notes ?? "", materialHeight: mh > 0 ? mh : null, layers };
+}
+
+/**
+ * The layer whose material a title block shows by default: the last cut layer (in output order)
+ * that is linked to the Material Library, else the last linked layer of any kind; null if none.
+ */
+export function defaultMaterialLayer(info) {
+  const order = [...info.layers].sort((a, b) => a.priority - b.priority || a.index - b.index);
+  const linked = order.filter((l) => l.link);
+  return linked.filter((l) => l.type === "Cut").at(-1) ?? linked.at(-1) ?? null;
 }
 
 // ---------- queries used by the page ----------

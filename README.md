@@ -7,6 +7,7 @@ Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click th
 ## Use it
 
 1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open project…**.
+   - **Pages (LightBurn 2.2):** the tool shows one page at a time, starting with the page that was showing when you saved. Choose another from **Page** at the top. To keep the dimensions off your working page, duplicate the page in LightBurn, save, and dimension the copy. Before you send, show that page in LightBurn: the dimensions land on the page you're looking at.
 2. Pick a dimension type, then click on the drawing:
    - **Horizontal (H), Vertical (V), Aligned (A):** click two points, then click where the dimension line goes. All three clicks snap (see **Snaps** below), so you can line a dimension up with another feature.
    - **Diameter (D), Radius (R):** click a circle or round hole, then click where the label goes. A click outside the circle gives a leader with the text beside it. A click inside puts the dimension across the circle. The label position snaps too.
@@ -40,6 +41,23 @@ The nearest snap within 10 screen pixels wins. Arcs are recognised in Bezier seg
 
 The dimensions use the coordinates in the saved file. If you move the part after saving, save again and reopen it here.
 
+### Title block
+
+Open **Title block** under Style and tick **Use a title block**. Everything in it stays hidden and switched off until you do. The page then shows a drawing frame at the page size you choose, with a title block in it, placed around the part at the largest standard scale that fits (10:1 … 1:1 … 1:100). The scale is written in the block.
+
+- **Template:** Classic (bottom right), Strip (full width along the bottom) or Simple (small).
+- **Page:** A4, A3 or Letter, landscape or portrait.
+- **Fields:** part name, material, thickness, quantity, scale, units, drawn by, date, revision, tolerance, file name, company, logo and notes. Untick a field to leave it out; the rest of its row closes up.
+- **Filled in from the project:**
+  - Part name and file name come from the file's name.
+  - Notes are the project's notes (Window > Notes in LightBurn).
+  - Material and thickness come from the layers assigned from the **Material Library**. The default is the cut layer that runs last. The drop-down lists every linked layer, and you can type over the name.
+  - If no layer gives a thickness, the project's material height is used, when it's set.
+  - These fields are marked "from file". You can change any of them.
+- **Remembered for next time:** the template, page, the fields you left out, company, logo, drawn by, units and tolerance.
+- **Also send it to LightBurn** adds the frame and title block to the file, as one more group on the dimensions' layer. The part keeps its true size, so at 1:2 the frame is twice the paper size. The frame may reach past the edge of your bed; it's on a tool layer, so it isn't cut.
+- The logo shows on the page only. LightBurn only accepts images on C layers, and the frame is on a tool layer, so the logo isn't sent.
+
 ## What it makes
 
 - Each dimension is a **group** of lines, arcs, closed arrowheads and editable text, so you can move or delete it as one in LightBurn.
@@ -52,8 +70,9 @@ The dimensions use the coordinates in the saved file. If you move the part after
 | File | What it is |
 | --- | --- |
 | `index.html`, `app.js` | The page: loading, drawing, the snap bar, picking, hand-off. |
-| `read.js` | Reads a saved `.lbrn2` into geometry in project coordinates: rects, ellipses, polygons, paths (lines, Beziers, shared lists), groups, text outlines and bitmap frames. Finds snap points, circles and arcs; `findSnap` picks the object snap under the pointer. |
+| `read.js` | Reads one page of a saved `.lbrn2` (by default the page that was showing; `pages` lists them) into geometry in project coordinates: rects, ellipses, polygons, paths (lines, Beziers, shared lists), groups, text outlines and bitmap frames. Finds snap points, circles and arcs; `findSnap` picks the object snap under the pointer. Also reads the project's notes, material height and Material Library links (`info`). |
 | `tool.js` | Turns the list of dimensions (the hidden `dims` field) into the `.lbrn2` file (`makeFile`), and gives each dimension's handles (`grips`, `moveGrip`). |
+| `titleblock.js` | The drawing sheet: page sizes, title block templates and fields, the scale, and the layout used by the page and the file. |
 | `sample-part.js` | The example part shown at start. |
 | `lib/` | The library that writes and checks `.lbrn2` files. |
 | `wrangler.jsonc`, `.assetsignore` | Hosting: Cloudflare serves the files that `.assetsignore` allows, at dimit.digitools.nz. |

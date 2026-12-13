@@ -19,10 +19,15 @@
 //   txt  the text instead of the measurement; "<>" in it stands for the measurement. Line breaks
 //        make several lines.
 //   to   [dx, dy]: the text moved by this much from its usual place (h, v, a, g)
+//
+// options.tb (JSON, see titleblock.js): the title block. With on and send, the frame and title
+// block are added as one more group, on the same layer, placed around the part (tb.box) and the
+// dimensions at the largest standard scale that fits the page.
 
 import { group, layer, pathFrom, polyline, project, text } from "./lib/build.js";
 import { toLbrn2 } from "./lib/write.js";
 import { validate } from "./lib/validate.js";
+import { TB_DEFAULTS, checkTitleBlock, sheetShapes } from "./titleblock.js";
 
 export const FILE_NAME = "dimensions.lbrn2";
 
@@ -47,6 +52,7 @@ export const DEFAULTS = {
   extend: 1.5,      // how far extension lines run past the dimension line, mm
   offset: 8,        // distance of "overall size" dimensions from the part, mm (used by the page)
   dims: JSON.stringify(SAMPLE_DIMS),
+  tb: JSON.stringify(TB_DEFAULTS),
 };
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
@@ -108,7 +114,7 @@ function check(o) {
   const font = String(o.font ?? "").trim();
   if (!font) throw new Error("font can't be empty");
   return {
-    layer: lay, decimals, font, dims,
+    layer: lay, decimals, font, dims, tb: checkTitleBlock(o.tb ?? TB_DEFAULTS),
     textSize: n("textSize", 0.5, 100), arrow: n("arrow", 0, 50), gap: n("gap", 0, 50), extend: n("extend", 0, 50),
   };
 }
@@ -343,18 +349,53 @@ export function moveGrip(options, i, keys, p) {
   return d;
 }
 
+/** The extent [x0, y0, x1, y1] of shapes (text: estimated from its size), or null. */
+export function boxOfShapes(shapes) {
+  const pts = [];
+  const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  const at = (t, x, y) => [t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]];
+  const walk = (s, m) => {
+    const t = mul(m, s.transform);
+    if (s.type === "Group") s.children.forEach((c) => walk(c, t));
+    else if (s.type === "Path") for (const p of s.vertices) pts.push(at(t, p.x, p.y));
+    else if (s.type === "Text") {
+      const w = textWidth({ textSize: s.size }, s.text), h = LINE * s.size * linesOf(s.text).length;
+      const x0 = s.alignH === "center" ? -w / 2 : s.alignH === "right" ? -w : 0;
+      for (const [x, y] of [[x0, 0], [x0 + w, 0], [x0, h], [x0 + w, h]]) pts.push(at(t, x, y));
+    }
+  };
+  shapes.forEach((s) => walk(s, [1, 0, 0, 1, 0, 0]));
+  if (!pts.length) return null;
+  return [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
+}
+const union = (a, b) => (!a ? b : !b ? a : [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+
+// The dimensions' groups, and the sheet around them and the part.
+function build_(o) {
+  const dimShapes = o.dims.map((d) => group(build(o, d).shapes));
+  const sheet = o.tb.on ? sheetShapes(o.tb, union(o.tb.box, boxOfShapes(dimShapes)) ?? [0, 0, 100, 100], o.layer, o.font) : null;
+  return { dimShapes, sheet };
+}
+
+/** The sheet (frame and title block) for these options: { layout, shapes }, or null when off. */
+export function sheetFor(options = {}) {
+  return build_(check({ ...DEFAULTS, ...options })).sheet;
+}
+
 export function makeProject(options = {}) {
   const o = check({ ...DEFAULTS, ...options });
   const p = project();
   p.layers.push(layer(o.layer)); // Tool for T1/T2, Line otherwise (the writer picks); import keeps only the number
-  for (const d of o.dims) p.shapes.push(group(build(o, d).shapes));
+  const { dimShapes, sheet } = build_(o);
+  p.shapes.push(...dimShapes);
+  if (sheet && o.tb.send) p.shapes.push(group(sheet.shapes));
   return p;
 }
 
 /** The file to hand over. Throws if there's nothing to send or it fails the static check. */
 export function makeFile(options = {}) {
   const p = makeProject(options);
-  if (!p.shapes.length) throw new Error("Add a dimension first.");
+  if (!p.shapes.length) throw new Error("Add a dimension first (or turn on Send title block to LightBurn).");
   const file = toLbrn2(p);
   const { errors } = validate(file);
   if (errors.length) throw new Error("generated file is invalid: " + errors.join("; "));

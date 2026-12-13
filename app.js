@@ -2,8 +2,9 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing } from "./tool.js";
-import { readDrawing, findSnap, SNAP_KINDS, nearestCircle, nearestItem, nearestLine } from "./read.js";
+import { DEFAULTS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor } from "./tool.js";
+import { readDrawing, findSnap, SNAP_KINDS, nearestCircle, nearestItem, nearestLine, defaultMaterialLayer } from "./read.js";
+import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
 
 const $ = (id) => document.getElementById(id);
@@ -38,8 +39,8 @@ const read = () => Object.fromEntries([...form.elements].filter((e) => e.name).m
   [e.name, e.type === "checkbox" ? e.checked : e.type === "number" || e.name === "layer" ? Number(e.value) : e.value]));
 form.addEventListener("submit", (e) => e.preventDefault());
 form.addEventListener("input", (e) => {
-  if (e.target.name !== "dims") {
-    const { dims, ...style } = read();
+  if (e.target.name !== "dims" && e.target.name !== "tb") {
+    const { dims, tb, ...style } = read();
     localStorage.setItem(STYLE_KEY, JSON.stringify(style));
   }
   renderDims(); renderOverlay();
@@ -128,6 +129,8 @@ function fit() {
   if (drawing?.box) boxes.push(drawing.box);
   const p = safeProject();
   if (p) { const b = boxOfShapes(p.shapes); if (b) boxes.push(b); }
+  const sh = safeSheet();
+  if (sh) { const L = sh.layout, a = L.toWorld([0, 0]), b = L.toWorld([L.W, L.H]); boxes.push([a[0], a[1], b[0], b[1]]); }
   if (!boxes.length) boxes.push([0, 0, 100, 100]);
   const x0 = Math.min(...boxes.map((b) => b[0])), y0 = Math.min(...boxes.map((b) => b[1]));
   const x1 = Math.max(...boxes.map((b) => b[2])), y1 = Math.max(...boxes.map((b) => b[3]));
@@ -198,21 +201,6 @@ function drawShape(s, m, parent, stroke, width = 1, hit = false) {
     });
   }
 }
-function boxOfShapes(shapes) {
-  const pts = [];
-  const walk = (s, m) => {
-    const t = mul(m, s.transform);
-    if (s.type === "Group") s.children.forEach((c) => walk(c, t));
-    else if (s.type === "Path") for (const p of s.vertices) pts.push([t[0] * p.x + t[2] * p.y + t[4], t[1] * p.x + t[3] * p.y + t[5]]);
-    else if (s.type === "Text") { // roughly: Arial is about 0.55 × the size wide per character
-      const lines = s.text.split(/\r?\n/), w = 0.55 * s.size * Math.max(...lines.map((l) => l.length)), h = 1.115 * s.size * lines.length;
-      for (const [x, y] of [[-w, 0], [w, 0], [-w, h], [w, h]]) pts.push([t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]]);
-    }
-  };
-  shapes.forEach((s) => walk(s, [1, 0, 0, 1, 0, 0]));
-  if (!pts.length) return null;
-  return [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
-}
 function safeProject(extra = []) {
   try { return makeProject({ ...read(), dims: [...dims, ...extra] }); } catch { return null; }
 }
@@ -243,9 +231,10 @@ function pending() {
 
 function renderDims() {
   gDims.replaceChildren();
+  renderSheet();
   let p;
   try { p = makeProject(read()); } catch (err) { setStatus(err.message, true); return; }
-  p.shapes.forEach((s, i) => {
+  p.shapes.slice(0, dims.length).forEach((s, i) => {
     const g = el("g", { "data-i": i, class: "dim" }, gDims);
     drawShape(s, [1, 0, 0, 1, 0, 0], g, i === sel ? "#d81b60" : "#1a6be0", i === hot || i === sel ? 2 : 1, mode === "s");
   });
@@ -372,6 +361,158 @@ editBox.addEventListener("keydown", (e) => {
   e.stopPropagation();
 });
 editBox.addEventListener("blur", () => closeEditor(true));
+
+// ---------- title block ----------
+// The settings that make up the user's template (which template, page, hidden fields, company,
+// logo, drawn by, units, tolerance) are kept between visits. Part name, file, material, thickness
+// and notes come from each opened project; the user can change any of them.
+
+const TB_KEY = "dimit-titleblock";
+const KEEP = ["company", "drawnBy", "units", "tolerance"];
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+let tb, logoData = null, fromFile = {}, materials = [];
+{
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem(TB_KEY) ?? "{}"); } catch { /* start fresh */ }
+  logoData = typeof st.logoData === "string" ? st.logoData : null;
+  tb = {
+    ...TB_DEFAULTS, on: !!st.on, send: !!st.send,
+    template: TEMPLATES[st.template] ? st.template : TB_DEFAULTS.template, page: PAGES[st.page] ? st.page : TB_DEFAULTS.page,
+    hide: Array.isArray(st.hide) ? st.hide.filter((k) => FIELDS.some((f) => f.key === k)) : [],
+    values: { ...TB_DEFAULTS.values, date: today(), ...Object.fromEntries(KEEP.filter((k) => typeof st.values?.[k] === "string").map((k) => [k, st.values[k]])) },
+  };
+}
+function syncTb(save = true) {
+  tb.box = drawing?.box ?? null;
+  tb.logo = !!logoData;
+  form.elements.tb.value = JSON.stringify(tb);
+  if (save) {
+    const values = Object.fromEntries(KEEP.map((k) => [k, tb.values[k] ?? ""]));
+    try { localStorage.setItem(TB_KEY, JSON.stringify({ on: tb.on, send: tb.send, template: tb.template, page: tb.page, hide: tb.hide, values, logoData })); }
+    catch { setStatus("The logo is too large to remember for next time; it's used for now.", true); }
+  }
+}
+const safeSheet = () => { try { return sheetFor(read()); } catch { return null; } };
+
+// The sheet in the preview: paper edge, frame, title block and logo, in grey, not clickable.
+const gSheet = el("g", { "pointer-events": "none" });
+world.insertBefore(gSheet, gDims);
+function renderSheet() {
+  gSheet.replaceChildren();
+  const sh = tb.on ? safeSheet() : null;
+  $("tbScale").textContent = sh ? `Scale ${scaleLabel(sh.layout.scale)} (the largest standard scale that fits ${PAGES[tb.page].name}).` : "";
+  if (!sh) return;
+  const L = sh.layout, a = L.toWorld([0, 0]), b = L.toWorld([L.W, L.H]);
+  el("rect", { x: a[0], y: a[1], width: b[0] - a[0], height: b[1] - a[1], fill: "none", stroke: "#bbb", "stroke-dasharray": "6 4", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gSheet);
+  for (const s of sh.shapes) drawShape(s, [1, 0, 0, 1, 0, 0], gSheet, tb.send ? "#555" : "#888");
+  if (L.logo && logoData) {
+    const p = L.toWorld([L.logo.x, L.logo.y]), q = L.toWorld([L.logo.x + L.logo.w, L.logo.y + L.logo.h]);
+    el("image", { href: logoData, x: p[0], y: -q[1], width: q[0] - p[0], height: q[1] - p[1], transform: "scale(1,-1)", preserveAspectRatio: "xMidYMid meet" }, gSheet);
+  }
+}
+
+// The panel: hidden in a closed <details>, and every control disabled until "Use a title block".
+const tbFields = $("tbFields");
+const control = {};
+for (const f of FIELDS) {
+  const row = document.createElement("div");
+  row.className = "tbrow";
+  const show = Object.assign(document.createElement("input"), { type: "checkbox", title: `Show ${f.label.toLowerCase()} in the title block` });
+  show.checked = !tb.hide.includes(f.key);
+  show.addEventListener("change", () => {
+    tb.hide = show.checked ? tb.hide.filter((k) => k !== f.key) : [...tb.hide, f.key];
+    row.classList.toggle("off", !show.checked);
+    tbChanged();
+  });
+  const lab = Object.assign(document.createElement("label"), { textContent: f.label });
+  const badge = Object.assign(document.createElement("span"), { className: "fromfile", textContent: "from file", hidden: true });
+  lab.append(badge);
+  row.append(show, lab);
+  let input;
+  if (f.key === "scale") input = Object.assign(document.createElement("span"), { className: "hint", textContent: "automatic" });
+  else if (f.key === "logo") {
+    input = document.createElement("span");
+    const pick = Object.assign(document.createElement("input"), { type: "file", accept: "image/png,image/jpeg", hidden: true });
+    const btn = Object.assign(document.createElement("button"), { type: "button", textContent: "Choose…" });
+    const del = Object.assign(document.createElement("button"), { type: "button", textContent: "Remove" });
+    btn.addEventListener("click", () => pick.click());
+    del.addEventListener("click", () => { logoData = null; tbChanged(); });
+    pick.addEventListener("change", () => {
+      const file = pick.files[0]; pick.value = "";
+      if (!file) return;
+      if (file.size > 1.5e6) return setStatus("Please use a logo under 1.5 MB (PNG or JPEG).", true);
+      const r = new FileReader();
+      r.onload = () => { logoData = r.result; tbChanged(); };
+      r.readAsDataURL(file);
+    });
+    input.append(btn, " ", del, pick);
+  } else if (f.key === "material") {
+    input = document.createElement("span");
+    input.className = "stack";
+    const sel = Object.assign(document.createElement("select"), { id: "tbMaterialPick", title: "Materials of the project's layers (from the Material Library)" });
+    const txt = Object.assign(document.createElement("input"), { id: "tbMaterial" });
+    sel.addEventListener("change", () => {
+      const m = materials[Number(sel.value)];
+      if (!m) return;
+      tb.values.material = m.material; txt.value = m.material;
+      if (m.thickness) { tb.values.thickness = `${m.thickness} mm`; control.thickness.value = tb.values.thickness; }
+      tbChanged();
+    });
+    txt.addEventListener("input", () => { tb.values.material = txt.value; badge.hidden = true; tbChanged(); });
+    input.append(sel, txt);
+  } else {
+    input = document.createElement(f.key === "notes" ? "textarea" : "input");
+    if (f.key === "notes") input.rows = 3;
+    input.addEventListener("input", () => { tb.values[f.key] = input.value; badge.hidden = true; tbChanged(); });
+  }
+  control[f.key] = input;
+  control[f.key + "Badge"] = badge;
+  row.append(input);
+  row.classList.toggle("off", !show.checked);
+  tbFields.append(row);
+}
+for (const [k, t] of Object.entries(TEMPLATES)) $("tbTemplate").append(new Option(t.name, k));
+for (const [k, p] of Object.entries(PAGES)) $("tbPage").append(new Option(p.name, k));
+function fillTbPanel() {
+  $("tbOn").checked = tb.on; $("tbSend").checked = tb.send;
+  $("tbTemplate").value = tb.template; $("tbPage").value = tb.page;
+  $("tbSet").disabled = !tb.on;
+  for (const f of FIELDS) {
+    const c = control[f.key];
+    if (f.key === "material") $("tbMaterial").value = tb.values.material ?? "";
+    else if (c instanceof HTMLInputElement || c instanceof HTMLTextAreaElement) c.value = tb.values[f.key] ?? "";
+    control[f.key + "Badge"].hidden = !fromFile[f.key];
+  }
+  const pick = $("tbMaterialPick");
+  pick.replaceChildren(new Option(materials.length ? "From the project's layers…" : "No Material Library layers in this project", ""));
+  materials.forEach((m, i) => pick.append(new Option(m.label, i)));
+  pick.disabled = !materials.length;
+}
+function tbChanged() { syncTb(); renderDims(); renderOverlay(); }
+$("tbOn").addEventListener("change", () => {
+  tb.on = $("tbOn").checked; $("tbSet").disabled = !tb.on;
+  tbChanged();
+  if (tb.on) fit();
+});
+$("tbSend").addEventListener("change", () => { tb.send = $("tbSend").checked; tbChanged(); });
+$("tbTemplate").addEventListener("change", () => { tb.template = $("tbTemplate").value; tbChanged(); });
+$("tbPage").addEventListener("change", () => { tb.page = $("tbPage").value; tbChanged(); fit(); });
+
+// Fill the per-drawing fields from a project: file name, notes, material and thickness.
+function tbFromProject(d, name) {
+  const info = d.info ?? { notes: "", materialHeight: null, layers: [] };
+  const layerName = (i) => (i === 30 ? "T1" : i === 31 ? "T2" : `C${String(i).padStart(2, "0")}`);
+  materials = info.layers.filter((l) => l.link).map((l) => ({
+    material: l.link.material, thickness: l.link.thickness,
+    label: `${layerName(l.index)}${l.name && l.name !== layerName(l.index) ? ` ${l.name}` : ""}: ${l.link.material}${l.link.thickness ? ` ${l.link.thickness} mm` : ""} (${l.link.desc})`,
+  }));
+  const def = defaultMaterialLayer(info);
+  const thickness = def?.link.thickness ?? info.materialHeight;
+  const part = name.replace(/\.lbrn2?$/i, "");
+  Object.assign(tb.values, { part, file: name, notes: info.notes, material: def?.link.material ?? "", thickness: thickness ? `${thickness} mm` : "", date: today() });
+  fromFile = { part: true, file: true, notes: !!info.notes, material: !!def, thickness: !!thickness };
+  fillTbPanel(); syncTb();
+}
 
 // ---------- changes and undo ----------
 
@@ -604,20 +745,46 @@ document.addEventListener("keydown", (e) => {
 
 // ---------- loading a project ----------
 
-function load(text, name) {
+let loaded = null; // { text, name } of the open project, to read another of its pages
+
+// The page picker, shown only for a project with more than one page.
+function showPages(d) {
+  const sel = $("page");
+  sel.replaceChildren(...d.pages.map((p) => Object.assign(document.createElement("option"), {
+    value: p.index, textContent: `${p.name}${p.shapes ? "" : " (empty)"}`,
+  })));
+  sel.value = d.page;
+  $("pageWrap").hidden = d.pages.length < 2;
+}
+const pageNote = (d) => d.pages.length < 2 ? "" :
+  ` Page "${d.pages[d.page].name}": in LightBurn, show this page before you send.`;
+
+function load(text, name, page) {
   let d;
-  try { d = readDrawing(text); } catch (err) { setStatus(`${name}: ${err.message}`, true); return; }
-  if (!d.items.length) { setStatus(`${name}: no shapes found.`, true); return; }
+  try { d = readDrawing(text, page); } catch (err) { setStatus(`${name}: ${err.message}`, true); return; }
+  const other = page === undefined && !d.items.length && d.pages.find((p) => p.shapes);
+  if (other) d = readDrawing(text, other.index); // the saved page is empty: start on one that isn't
+  if (!d.items.length && d.pages.length < 2) { setStatus(`${name}: no shapes found.`, true); return; }
   if (editing) closeEditor(false);
-  drawing = d; dims = []; picks = []; sel = -1; hot = -1; history = []; future = [];
+  const samePage = page !== undefined;
+  loaded = { text, name };
+  drawing = d; picks = []; sel = -1; hot = -1;
+  // switching pages keeps the dimensions and their undo history (all pages share coordinates)
+  if (!samePage) { dims = []; history = []; future = []; }
   $("fileName").textContent = name;
+  showPages(d);
+  if (!samePage) tbFromProject(d, name);
   renderDrawing(); syncDims(); fit(); renderDims();
+  if (!d.items.length) { setStatus(`${name}: page "${d.pages[d.page].name}" has no shapes.`, true); return; }
   const notes = [];
   const sk = Object.entries(d.skipped).map(([t, n]) => `${n} × ${t}`);
   if (sk.length) notes.push(`not shown: ${sk.join(", ")}`);
   if (d.mirrored) notes.push("this project is mirrored (MirrorX/MirrorY): check that the dimensions line up");
-  setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}. Choose a dimension type above.`, notes.length > 0);
+  const found = [d.info.notes && "notes", defaultMaterialLayer(d.info) && "material"].filter(Boolean);
+  const tbNote = found.length && tb.on ? ` Title block: ${found.join(" and ")} taken from the project.` : "";
+  setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}. Choose a dimension type above.${pageNote(d)}${tbNote}`, notes.length > 0);
 }
+$("page").addEventListener("change", (e) => { if (loaded) load(loaded.text, loaded.name, Number(e.target.value)); e.target.blur(); });
 async function loadFile(f) {
   if (!f) return;
   if (!/\.lbrn2$/i.test(f.name)) return setStatus(`${f.name}: please use a LightBurn project (.lbrn2). Save it in LightBurn first.`, true);
@@ -660,6 +827,7 @@ $("send").addEventListener("click", (e) => {
 dims = JSON.parse(DEFAULTS.dims);
 drawing = readDrawing(samplePartFile());
 $("fileName").textContent = "Example part. Open your own saved project to start.";
+tbFromProject(drawing, "Example part.lbrn2");
 renderDrawing(); syncDims(); renderDims(); setMode("s");
 requestAnimationFrame(fit);
 setStatus("Ready. Open a saved LightBurn project (or drop it here), or try the example. Pick a dimension type above, or click a dimension to edit it.");
