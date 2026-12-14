@@ -40,7 +40,7 @@ export class PdfPage {
   /** A page `w` by `h` mm. */
   constructor(w, h) {
     this.w = w; this.h = h;
-    this.ops = [`${n(PT)} 0 0 ${n(PT)} 0 0 cm`, "1 J 1 j"];
+    this.ops = [`${PT.toFixed(8)} 0 0 ${PT.toFixed(8)} 0 0 cm`, "1 J 1 j"];
     this.images = [];
   }
   /** Line width (mm) and grey (0 black, 1 white) for what follows. */
