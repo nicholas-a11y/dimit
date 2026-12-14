@@ -9,11 +9,11 @@ Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click th
 The toolbar, the snap bar and the main buttons are pictures with a short word, so the page can be used without reading English: grey is the part, black the dimension, red the snap point. Hover a button for its full name and keyboard shortcut.
 
 - **Top row:** Open and Page on the left; **Title block**, **PDF**, **Send** and **Help** on the right.
-- **Second row:** the dimension tools, Undo, Clear and Fit.
-- **Third row: the dimension style.** Units, layer, font, text size, decimals, arrow length, gap to the part, line overshoot and the offset of Overall size, in the chosen units, and the arrowhead: arrow, dot, tick, short, open, thin or thinner arrow, or none (for every dimension and leader; the arrow length sets the size of a dot or tick, and only arrows turn to point in from outside when a dimension is too short for them). Hover a field for its name. The part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default); the swatch beside Layer shows the dimensions' colour.
+- **Second row:** the dimension tools, **Undo** (while you're placing a dimension it takes back the last click), **Clear** (removes every dimension, after asking) and **Fit** (F).
+- **Third row: the dimension style.** Units, layer, font, text size, decimals, arrow length, gap to the part, line overshoot and the offset of Overall size, in the chosen units, and the arrowhead: arrow, dot, tick, short, open, thin or thinner arrow, or none (for every dimension and leader; the arrow length sets the size of a dot or tick, and only arrows turn to point in from outside when a dimension is too short for them). Hover a field for its name. The part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default); the swatch beside Layer shows the dimensions' colour. The limits and the rest of the detail are under **The style row** below.
 - **Help** shows the steps as picture cards. **Open in its own window** shows the same steps on a page of their own (`help.html`).
 
-1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open**. MillMage projects (`.mage`) open too. The page starts empty; to try it without a project, use **Click here to load a demo project** at the bottom of Help (or open the page with `#demo` at the end of its address).
+1. In LightBurn, save the project. Drop the `.lbrn2` file anywhere on the tool, or click **Open**. The file's name shows in the browser tab. MillMage projects (`.mage`) open too. The page starts empty; to try it without a project, use **Click here to load a demo project** at the bottom of Help (or open the page with `#demo` at the end of its address).
    - **Pages (LightBurn 2.2):** the tool shows one page at a time, starting with the page that was showing when you saved. Choose another from **Page** at the top; each page keeps its own dimensions (and undo), and Send and Save PDF use only the page showing. To keep the dimensions off your working page, duplicate the page in LightBurn, save, and dimension the copy. Before you send, show that page in LightBurn: the dimensions land on the page you're looking at.
 2. Pick a dimension type, then click on the drawing:
    - **Horizontal (H), Vertical (V), Aligned (A):** click two points, then click where the dimension line goes. All three clicks snap (see **Snaps** below), so you can line a dimension up with another feature.
@@ -21,13 +21,13 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
    - **Angle (G):** click two straight lines, then click where the arc goes. The side you click on picks which of the four angles is measured (for example 45° or its supplement, 135°). For an angle through three points, start with a click away from any straight line: the vertex, then a point on each side (all three snap), then the arc.
    - **Leader (L):** click where the arrow points, then where the text goes, and type the note. **Shift+Enter** starts a new line; **Enter** finishes.
    - **Overall size (O):** click a part. Its width and height are added (only the width for a horizontal line, only the height for a vertical one), offset from the part by **Overall offset**. Changing that field moves them, until you drag their line to a place of your own.
-   - Scroll to zoom and drag to pan. **Esc** cancels the current pick (press it again to go back to Select), **Ctrl+Z** undoes, **Ctrl+Y** redoes (on a Mac **⌘Z** and **⇧⌘Z**, and the page names the Mac keys there) and **F** fits the view.
+   - While you place a dimension it's shown faded, so you can see the result before the last click. Scroll to zoom and drag to pan. **Esc** cancels the current pick (press it again to go back to Select), **Ctrl+Z** undoes, **Ctrl+Y** redoes (on a Mac **⌘Z** and **⇧⌘Z**, and the page names the Mac keys there) and **F** fits the view.
 3. **Change a dimension in Select mode (S, or Esc).** Hover over a dimension and click it. Handles appear, with a small **Edit text / Delete** toolbar beside it:
    - Drag a handle to move it: the end points (they snap), the dimension line or arc, or the text. Text moved past the end of a dimension line takes the line with it.
-   - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line.
+   - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line; **Esc** cancels the edit.
    - **Delete** removes it (Ctrl+Z brings it back).
-4. **Hold Shift and click Send to LightBurn** (top right). Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed.
-5. **PDF** saves a drawing to print or send: the part, its dimensions and, if Title block is on, the title block, at the largest standard scale that fits the page. Hover the button to see the page and scale. Without it, the drawing goes inside a plain frame on the paper size chosen in the Title block panel (A4 by default), turned whichever way gives the larger scale. In LightBurn, the file is saved through a Save dialog.
+4. **Hold Shift and click Send to LightBurn** (top right). Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed. In an ordinary browser the button reads **Download .lbrn2**: it saves the file, which you then import in LightBurn with Shift held.
+5. **PDF** saves a drawing to print or send: the part, its dimensions and, if Title block is on, the title block, at the largest standard scale that fits the page. Hover the button to see the page and scale. Without it, the drawing goes inside a plain frame on the paper size chosen in the Title block panel (A4 by default), turned whichever way gives the larger scale. It's saved through a Save dialog where the browser has one (LightBurn, Chrome, Edge); otherwise it's downloaded.
 
 ### Snaps
 
@@ -38,14 +38,14 @@ The bar at the bottom works like Rhino's object snaps. A red square and a label 
 | End | Ends of open lines and curves, and corners (any node next to a straight segment) | yes |
 | Near | Any point on a line or curve. Used only when no other snap is in reach. | no |
 | Mid | Midpoints of straight segments and of arcs | yes |
-| Cen | Centres of circles, arcs, rectangles, polygons, stars and ellipses. Hovering a circle's or arc's outline also gives its centre, when no point is closer. | yes |
-| Int | Where two lines or curves cross (not where they simply join), and where they would cross if extended (see Tracking below) | yes |
-| Perp | Second point only: the foot of the perpendicular from the first point to a line or curve | yes |
-| Tan | Second point only: the tangent point from the first point to a circle, arc or curve | yes |
+| Centre | Centres of circles, arcs, rectangles, polygons, stars and ellipses. Hovering a circle's or arc's outline also gives its centre, when no point is closer. | yes |
+| Cross | Where two lines or curves cross (not where they simply join), and where they would cross if extended (see Tracking below) | yes |
+| Perp. | Second point only: the foot of the perpendicular from the first point to a line or curve | yes |
+| Tangent | Second point only: the tangent point from the first point to a circle, arc or curve | yes |
 | Quad | 0°, 90°, 180° and 270° points of circles, ellipses and arcs (only those on the arc) | yes |
-| Knot | Smooth nodes where two Bezier segments meet (traced or imported curves) | no |
+| Node | Smooth nodes where two Bezier segments meet (traced or imported curves) | no |
 
-**Tracking:** rest the pointer on an end for a moment and a small blue cross marks it. Its line (or the tangent of its curve) now carries on past the end: where it would meet another tracked line, or a line or curve of the drawing, snaps as Int (Cross), with the lines shown dashed. A corner tracks both of its sides. The last three ends are kept; a pick or Esc clears them.
+**Tracking:** rest the pointer on an end for a moment and a small blue cross marks it. Its line (or the tangent of its curve) now carries on past the end: where it would meet another tracked line, or a line or curve of the drawing, snaps as Cross, with the lines shown dashed. This also finds the sharp corner a rounded rectangle would have: rest on the ends of its two straight sides. A corner tracks both of its sides. The last three ends are kept; a pick or Esc clears them.
 
 The nearest snap within 10 screen pixels wins. Arcs are recognised in Bezier segments that are circular (rounded rectangle corners, slots, fillets), and their centre and midpoint are exact.
 
@@ -56,7 +56,7 @@ The dimensions use the coordinates in the saved file. If you move the part after
 Click **Title block** at the top. It turns the title block on and opens its panel beside the drawing; click the button again (or ✕) to close the panel, and use the panel's switch to turn the title block off. The button is lit while the title block is on. The page then shows a drawing frame at the page size you choose, with a title block in it, placed around the part at the largest standard scale that fits (10:1 … 1:1 … 1:100). The scale is written in the block.
 
 - **Template:** Classic (bottom right), Strip (full width along the bottom) or Simple (small), each shown as a small picture.
-- **Paper:** A4, A3 or Letter, landscape or portrait.
+- **Paper:** A4, A3 or Letter, landscape or portrait. The line under the paper buttons gives the scale that results.
 - **Fields:** part name, material, thickness, quantity, scale, units, drawn by, date, revision, tolerance, file name, company, logo and notes. Untick a field to leave it out; the rest of its row closes up.
 - **Filled in from the project:**
   - Part name and file name come from the file's name.
@@ -64,9 +64,27 @@ Click **Title block** at the top. It turns the title block on and opens its pane
   - Material and thickness come from the layers assigned from the **Material Library**. The default is the cut layer that runs last. The drop-down lists every linked layer, and you can type over the name.
   - If no layer gives a thickness, the project's material height is used, when it's set.
   - These fields are marked "from file". You can change any of them.
+- **Quantity** starts at 1 and **Date** at today. **Logo:** a PNG or JPEG under 1.5 MB, with a button to remove it.
 - **Remembered for next time:** whether the title block is on, the template, paper, the fields you left out, company, logo, drawn by and tolerance. The Units field always shows the units the dimensions are in.
 - **Also send it to LightBurn** adds the frame and title block to the file, as one more group on the dimensions' layer. The part keeps its true size, so at 1:2 the frame is twice the paper size. The frame may reach past the edge of your bed; it's on a tool layer, so it isn't cut.
 - The logo shows on the page only. LightBurn only accepts images on C layers, and the frame is on a tool layer, so the logo isn't sent.
+
+### The style row
+
+| Field | What it sets | Default | Range |
+| --- | --- | --- | --- |
+| Units | mm or inches for the numbers on the dimensions and for the lengths on this row (see **Units** below) | mm | |
+| Layer | The layer the dimensions (and a sent title block) go on: T1, T2 or C00–C29. The swatch shows its LightBurn colour. | T1 | |
+| Font | Any font name. LightBurn uses it if it's installed; otherwise LightBurn's default font. The PDF always uses Helvetica. | Arial | |
+| Text size | Height of the text (the font size) | 3 mm | 0.5–100 mm |
+| Decimals | Decimal places on lengths and angles | 1 | 0–4 |
+| Arrowhead | Arrow, dot, tick, short, open, thin, thinner or none (the picture beside it shows the choice) | arrow | |
+| Arrow length | Length of an arrowhead (or the size of a dot or tick) | 2.5 mm | 0–50 mm |
+| Gap | Space between the part and the start of the extension lines | 2 mm | 0–50 mm |
+| Overshoot | How far extension lines go past the dimension line | 1.5 mm | 0–50 mm |
+| Overall offset | Distance of **Size** dimensions from the part; a Size dimension you've dragged keeps its place | 8 mm | 0–1000 mm |
+
+The ranges are given in mm; in inches they're the same lengths. Every field applies to all the dimensions at once, and the page remembers them for next time.
 
 ## What it makes
 
@@ -111,7 +129,6 @@ The page can't tell which program it's running in, so the wording follows the pr
 - Leaders with more than one bend.
 - Tolerances, prefixes and suffixes as a style (use the text, e.g. `<> ±0.1`).
 - Snapping to text outlines and bitmap frames.
-- Apparent intersections (where extended lines would meet), such as the sharp corner of a rounded rectangle.
 - Text that doesn't fit between short extension lines (the arrows flip outside, but the text stays centred).
 - PDF text uses Helvetica, whatever the font setting; characters outside Western European (Windows-1252) print as `?`. Text from the part (LightBurn text outlines) prints as outlines.
 - Mirrored projects (MirrorX/MirrorY) are loaded, but you get a warning: check the result.
