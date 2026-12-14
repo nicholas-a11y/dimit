@@ -15,10 +15,10 @@ export const STEPS = [
     text: "Select a dimension to drag it. Double-click to edit its text. Delete removes it, Ctrl+Z undoes." },
   { title: "Style", icons: ["layer", "font", "textSize", "arrow"],
     text: "The third row sets the layer, text, decimals and arrows." },
-  { title: "Sheet", icons: ["sheet"],
-    text: "Adds a frame and a title block. Fill it in on the panel that opens." },
+  { title: "Title block", icons: ["sheet"],
+    text: "Adds a frame and a title block, at a scale. Fill it in on the panel that opens." },
   { title: "Send", icons: ["send", "pdf"],
-    text: "Hold Shift and click Send to put the dimensions on your drawing. PDF saves a sheet to print." },
+    text: "Hold Shift and click Send to put the dimensions on your drawing. PDF saves the drawing to print." },
 ];
 
 /** Fills `box` with one card per step. */

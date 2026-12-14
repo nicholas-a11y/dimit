@@ -102,7 +102,7 @@
     <label id="pageWrap" class="tool page" data-icon="page" hidden title="This project has pages: choose the one to dimension"><select id="page" aria-label="Page"></select></label>
     <span id="fileName" class="hint"></span>
     <span class="grow"></span>
-    <button id="sheetBtn" class="tool toggle" data-icon="sheet" type="button" aria-pressed="false" aria-controls="sheetPanel" aria-expanded="false" title="Sheet: a frame and title block for the PDF (and LightBurn, if you choose)"><span class="lb">Sheet</span></button>
+    <button id="sheetBtn" class="tool toggle" data-icon="sheet" type="button" aria-pressed="false" aria-controls="sheetPanel" aria-expanded="false" title="Title block: a frame and title block, at a scale, for the PDF (and LightBurn, if you choose)"><span class="lb">Title block</span></button>
     <button id="pdf" class="tool" data-icon="pdf" type="button" title="Save a PDF of the part and its dimensions at scale"><span class="lb">PDF</span></button>
     <button id="send" data-icon="send" type="button" title="Hold Shift while you click Send, and keep holding it for a moment: the dimensions then land exactly on your drawing instead of in the middle of the bed."><span class="txt"><span id="sendLabel">Send to LightBurn</span><span id="sendHint">Hold Shift ⇧ and click</span></span></button>
     <button id="helpBtn" class="tool" data-icon="help" type="button" title="How to use (step by step)"><span class="lb">Help</span></button>
@@ -155,8 +155,8 @@
     <div id="drop">Drop a .lbrn2 or .mage project here</div>
   </div>
 
-  <aside id="sheetPanel" hidden aria-label="Sheet">
-    <div class="panelHead"><span data-icon="sheet"></span>Sheet<span class="grow"></span>
+  <aside id="sheetPanel" hidden aria-label="Title block">
+    <div class="panelHead"><span data-icon="sheet"></span>Title block<span class="grow"></span>
       <label class="switch" title="Show the frame and title block"><input type="checkbox" id="tbOn"><span id="tbOnLabel">Off</span></label>
       <button id="sheetClose" class="iconBtn" data-icon="close" type="button" title="Close"></button>
     </div>

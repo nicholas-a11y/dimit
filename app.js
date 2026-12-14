@@ -978,7 +978,7 @@ function pdfHint(dimShapes) {
   if (!box) { $("pdf").title = pdfTip; return; }
   let sh;
   try { sh = printSheet({ ...TB_DEFAULTS, ...tb }, box); } catch { $("pdf").title = pdfTip; return; }
-  $("pdf").title = `${pdfTip}: ${PAGES[sh.tb.page].name}, ${scaleLabel(sh.layout.scale)}, ${tb.on ? "with the sheet's title block" : "no title block (turn on Sheet for one)"}.`;
+  $("pdf").title = `${pdfTip}: ${PAGES[sh.tb.page].name}, ${scaleLabel(sh.layout.scale)}, ${tb.on ? "with the title block" : "no title block (turn on Title block for one)"}.`;
 }
 
 // The logo as a JPEG (white behind transparency), at most 1200 px on its longer side.

@@ -8,7 +8,7 @@ Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click th
 
 The toolbar, the snap bar and the main buttons are pictures with a short word, so the page can be used without reading English: grey is the part, black the dimension, red the snap point. Hover a button for its full name and keyboard shortcut.
 
-- **Top row:** Open, Example and Page on the left; **Sheet**, **PDF**, **Send** and **Help** on the right.
+- **Top row:** Open, Example and Page on the left; **Title block**, **PDF**, **Send** and **Help** on the right.
 - **Second row:** the dimension tools, Undo, Clear and Fit.
 - **Third row: the dimension style.** Units, layer, font, text size, decimals, arrow length, gap to the part, line overshoot and the offset of Overall size, in the chosen units, and the arrowhead: arrow, dot, tick, short, open, thin or thinner arrow, or none (for every dimension and leader; the arrow length sets the size of a dot or tick, and only arrows turn to point in from outside when a dimension is too short for them). Hover a field for its name. The part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default); the swatch beside Layer shows the dimensions' colour.
 - **Help** shows the steps as picture cards. **Open in its own window** shows the same steps on a page of their own (`help.html`).
@@ -27,7 +27,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
    - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line.
    - **Delete** removes it (Ctrl+Z brings it back).
 4. **Hold Shift and click Send to LightBurn** (top right). Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed.
-5. **PDF** saves a drawing to print or send: the part, its dimensions and, if Sheet is on, the title block, at the largest standard scale that fits the page. Hover the button to see the page and scale. Without the sheet, the drawing goes inside a plain frame on the paper size chosen in the Sheet panel (A4 by default), turned whichever way gives the larger scale. In LightBurn, the file is saved through a Save dialog.
+5. **PDF** saves a drawing to print or send: the part, its dimensions and, if Title block is on, the title block, at the largest standard scale that fits the page. Hover the button to see the page and scale. Without it, the drawing goes inside a plain frame on the paper size chosen in the Title block panel (A4 by default), turned whichever way gives the larger scale. In LightBurn, the file is saved through a Save dialog.
 
 ### Snaps
 
@@ -51,9 +51,9 @@ The nearest snap within 10 screen pixels wins. Arcs are recognised in Bezier seg
 
 The dimensions use the coordinates in the saved file. If you move the part after saving, save again and reopen it here.
 
-### Sheet (frame and title block)
+### Title block (frame and title block)
 
-Click **Sheet** at the top. It turns the sheet on and opens the Sheet panel beside the drawing; click Sheet again (or ✕) to close the panel, and use the panel's switch to turn the sheet off. The Sheet button is lit while the sheet is on. The page then shows a drawing frame at the page size you choose, with a title block in it, placed around the part at the largest standard scale that fits (10:1 … 1:1 … 1:100). The scale is written in the block.
+Click **Title block** at the top. It turns the title block on and opens its panel beside the drawing; click the button again (or ✕) to close the panel, and use the panel's switch to turn the title block off. The button is lit while the title block is on. The page then shows a drawing frame at the page size you choose, with a title block in it, placed around the part at the largest standard scale that fits (10:1 … 1:1 … 1:100). The scale is written in the block.
 
 - **Template:** Classic (bottom right), Strip (full width along the bottom) or Simple (small), each shown as a small picture.
 - **Paper:** A4, A3 or Letter, landscape or portrait.
@@ -64,7 +64,7 @@ Click **Sheet** at the top. It turns the sheet on and opens the Sheet panel besi
   - Material and thickness come from the layers assigned from the **Material Library**. The default is the cut layer that runs last. The drop-down lists every linked layer, and you can type over the name.
   - If no layer gives a thickness, the project's material height is used, when it's set.
   - These fields are marked "from file". You can change any of them.
-- **Remembered for next time:** whether the sheet is on, the template, paper, the fields you left out, company, logo, drawn by and tolerance. The Units field always shows the units the dimensions are in.
+- **Remembered for next time:** whether the title block is on, the template, paper, the fields you left out, company, logo, drawn by and tolerance. The Units field always shows the units the dimensions are in.
 - **Also send it to LightBurn** adds the frame and title block to the file, as one more group on the dimensions' layer. The part keeps its true size, so at 1:2 the frame is twice the paper size. The frame may reach past the edge of your bed; it's on a tool layer, so it isn't cut.
 - The logo shows on the page only. LightBurn only accepts images on C layers, and the frame is on a tool layer, so the logo isn't sent.
 
