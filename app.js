@@ -19,8 +19,8 @@ const LINEAR = ["Click the first point.", "Click the second point.", "Click wher
 const PROMPTS = {
   s: ["Click a dimension to select it. Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it."],
   h: LINEAR, v: LINEAR, a: LINEAR,
-  d: ["Click a circle.", "Click where the label goes."],
-  r: ["Click a circle.", "Click where the label goes."],
+  d: ["Click a circle.", "Click where the label goes. Hold Alt to swap the arrows."],
+  r: ["Click a circle.", "Click where the label goes. Hold Alt to swap the arrows."],
   l: ["Click where the arrow points.", "Click where the text goes."],
   o: ["Click a part: its width and height are added."],
 };
@@ -301,7 +301,7 @@ function pending() {
   if (mode === "o") { const it = drawing && nearestItem(drawing, hover, tol()); return it ? sizeDims(it) : null; }
   const at = aim();
   if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
-  if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at };
+  if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at, ...(altHeld ? { one: true } : {}) };
   if (mode === "g" && !angleByPoints() && picks.length === 2) return { type: "g", l1: picks[0].line, l2: picks[1].line, at };
   if (mode === "g" && angleByPoints() && picks.length === 3) return { type: "g", l1: [picks[0], picks[1]], l2: [picks[0], picks[2]], at };
   if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at, txt: "Text" };
@@ -706,7 +706,7 @@ function click(p) {
       if (!c) return setStatus("No circle there. Click on (or inside) a round hole or circle.", true);
       picks.push(c);
     } else {
-      const d = { type: mode, c: picks[0].c, r: picks[0].r, at: p };
+      const d = { type: mode, c: picks[0].c, r: picks[0].r, at: p, ...(altHeld ? { one: true } : {}) }; // Alt: arrows swapped
       picks = [];
       commit([...dims, d]);
     }
@@ -787,7 +787,7 @@ svg.addEventListener("pointerdown", (e) => {
   if (e.button === 1) e.preventDefault();
   if (e.button === 0 && mode === "s") {
     const g = gripAt(toWorld(e));
-    if (g) { drag = { i: sel, keys: g.keys, snap: g.snap, moved: false, before: JSON.stringify(dims) }; down = null; }
+    if (g) { drag = { i: sel, keys: g.keys, snap: g.snap, moved: false, before: JSON.stringify(dims), one: dims[sel].one === true }; down = null; }
   }
 });
 svg.addEventListener("pointermove", (e) => {
@@ -797,7 +797,10 @@ svg.addEventListener("pointermove", (e) => {
     updateSnap(hover);
     const p = drag.snap ? aim() : hover;
     try {
-      const d = moveGrip(read(), drag.i, drag.keys, p), next = dims.map((x, j) => (j === drag.i ? d : x));
+      const d = moveGrip(read(), drag.i, drag.keys, p);
+      // a diameter or radius: Alt while dragging swaps its arrows
+      if ("dr".includes(d.type)) { if (drag.one !== altHeld) d.one = true; else delete d.one; }
+      const next = dims.map((x, j) => (j === drag.i ? d : x));
       if (valid(next)) { dims = next; drag.moved = true; syncDims(); }
     } catch { /* keep the last good position */ }
     renderDims(); renderOverlay();

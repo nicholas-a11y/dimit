@@ -8,7 +8,9 @@
 //   { type: "h" | "v" | "a", p1, p2, at }  horizontal, vertical or aligned distance from p1 to p2;
 //                                          the dimension line passes through `at`
 //   { type: "d" | "r", c, r, at }          diameter or radius of the circle (c, r); the leader
-//                                          points towards `at` (outside the circle: text there)
+//                                          points towards `at` (outside the circle: text there);
+//                                          one: true swaps the arrows: one pointing in from outside
+//                                          where two would fit, two where they wouldn't
 //   { type: "g", l1: [a, b], l2: [a, b], at }
 //                                          angle between the lines through l1 and l2; the arc
 //                                          passes through `at`, in the one of the four angles
@@ -135,6 +137,7 @@ function check(o) {
     } else throw bad(`unknown type ${JSON.stringify(d?.type)}`);
     if (d.txt !== undefined && (typeof d.txt !== "string" || d.txt.length > 500)) throw bad("txt must be text (at most 500 characters)");
     if (d.to !== undefined && !isPoint(d.to)) throw bad("to must be a point [dx, dy]");
+    if (d.one !== undefined && (!["d", "r"].includes(d.type) || typeof d.one !== "boolean")) throw bad("one must be true or false, on a diameter or radius");
     if (d.edge !== undefined && (!["h", "v"].includes(d.type) || !Number.isFinite(d.edge))) throw bad("edge must be a number, on a horizontal or vertical dimension");
   });
   const units = String(o.units ?? "mm");
@@ -305,8 +308,8 @@ function circular(o, d) {
   const edge = add(d.c, mulv(w, d.r)), str = label(d, o.decimals, o.units);
   const shapes = [];
   // A small circle has no room for arrows on it (a diameter's two would overlap): one arrow points
-  // in at the edge from outside instead.
-  const small = !roomInside(o, 2 * d.r);
+  // in at the edge from outside instead. `one` swaps that choice.
+  const small = !roomInside(o, 2 * d.r) !== (d.one === true);
   if (dist > d.r + 1e-6 && small) {
     const t = sideText(o, d.at, d.at[0] >= d.c[0] ? 1 : -1, str);
     shapes.push(polyline({ layer: o.layer, points: [edge, d.at, t.shoulder] }), arrowhead(o, edge, mulv(w, -1)), t.shape);
