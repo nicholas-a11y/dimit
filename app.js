@@ -909,7 +909,8 @@ function load(text, name, page) {
   ({ dims, history, future } = pageDims.get(d.page) ?? { dims: [], history: [], future: [] });
   loaded = { text, name };
   drawing = d; picks = []; sel = -1; hot = -1; drag = null;
-  $("fileName").textContent = name;
+  document.title = `${name}: Dimension it`;
+  $("empty").hidden = true;
   showPages(d);
   showAppName();
   if (!switching) tbFromProject(d, name);
@@ -1029,7 +1030,7 @@ $("pdf").addEventListener("click", async () => {
   } catch (err) { setStatus(String(err.message ?? err), true); }
 });
 
-// ---------- the example part with a few dimensions: at start, and from the Example button ----------
+// ---------- the demo: the example part with a few dimensions, from the link in Help ----------
 
 function openExample() {
   if (editing) closeEditor(false);
@@ -1037,30 +1038,28 @@ function openExample() {
   dims = JSON.parse(DEFAULTS.dims); history = []; future = [];
   picks = []; sel = -1; hot = -1; drag = null;
   drawing = readDrawing(samplePartFile());
-  $("fileName").textContent = "Example part. Open your own saved project to start.";
+  document.title = "Demo: Dimension it";
+  $("empty").hidden = true;
   showPages(drawing); showAppName();
   tbFromProject(drawing, "Example part.lbrn2");
   renderDrawing(); syncDims(); renderDims(); setMode("s");
   requestAnimationFrame(fit);
-  setStatus("Ready. Open a saved LightBurn or MillMage project (or drop it here), or try the example. Pick a dimension type above, or click a dimension to edit it.");
+  setStatus("Demo project loaded. Pick a dimension type above, or click a dimension to edit it. Open your own saved project to start.");
 }
 
-// Leaving a project that has dimensions (on any page) takes a second click within 4 s.
-let exampleArmed = null;
-$("exampleBtn").addEventListener("click", () => {
+$("demoLink").addEventListener("click", (e) => {
+  e.preventDefault();
   const work = loaded && (dims.length || [...pageDims.values()].some((p) => p.dims.length));
-  if (work && !exampleArmed) {
-    $("exampleBtn").textContent = "Replace with example?";
-    setStatus("Click again to replace this project and its dimensions with the example part.", true);
-    exampleArmed = setTimeout(() => { exampleArmed = null; $("exampleBtn").textContent = "Example"; setStatus(""); }, 4000);
-    return;
-  }
-  clearTimeout(exampleArmed); exampleArmed = null;
-  $("exampleBtn").textContent = "Example";
+  if (work && !confirm("Replace this project and its dimensions with the demo project?")) return;
+  $("help").close();
   openExample();
 });
-
-openExample();
+// help.html's link comes here as #demo
+if (location.hash === "#demo") { window.history.replaceState(null, "", location.pathname + location.search); openExample(); }
+else {
+  syncDims(); renderDims(); setMode("s");
+  setStatus(`Open a saved ${appName()} project, or drop it here. Pick a dimension type above.`);
+}
 
 // ---------- help ----------
 // Step cards with pictures; help.html shows the same steps in a tab of their own.

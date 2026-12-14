@@ -8,12 +8,12 @@ Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click th
 
 The toolbar, the snap bar and the main buttons are pictures with a short word, so the page can be used without reading English: grey is the part, black the dimension, red the snap point. Hover a button for its full name and keyboard shortcut.
 
-- **Top row:** Open, Example and Page on the left; **Title block**, **PDF**, **Send** and **Help** on the right.
+- **Top row:** Open and Page on the left; **Title block**, **PDF**, **Send** and **Help** on the right.
 - **Second row:** the dimension tools, Undo, Clear and Fit.
 - **Third row: the dimension style.** Units, layer, font, text size, decimals, arrow length, gap to the part, line overshoot and the offset of Overall size, in the chosen units, and the arrowhead: arrow, dot, tick, short, open, thin or thinner arrow, or none (for every dimension and leader; the arrow length sets the size of a dot or tick, and only arrows turn to point in from outside when a dimension is too short for them). Hover a field for its name. The part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default); the swatch beside Layer shows the dimensions' colour.
 - **Help** shows the steps as picture cards. **Open in its own window** shows the same steps on a page of their own (`help.html`).
 
-1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open**. MillMage projects (`.mage`) open too. **Example** goes back to the example part (if your project has dimensions, click it twice).
+1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open**. MillMage projects (`.mage`) open too. The page starts empty; to try it without a project, use **Click here to load a demo project** at the bottom of Help (or open the page with `#demo` at the end of its address).
    - **Pages (LightBurn 2.2):** the tool shows one page at a time, starting with the page that was showing when you saved. Choose another from **Page** at the top; each page keeps its own dimensions (and undo), and Send and Save PDF use only the page showing. To keep the dimensions off your working page, duplicate the page in LightBurn, save, and dimension the copy. Before you send, show that page in LightBurn: the dimensions land on the page you're looking at.
 2. Pick a dimension type, then click on the drawing:
    - **Horizontal (H), Vertical (V), Aligned (A):** click two points, then click where the dimension line goes. All three clicks snap (see **Snaps** below), so you can line a dimension up with another feature.
@@ -89,7 +89,7 @@ Click **Title block** at the top. It turns the title block on and opens its pane
 | `favicon.svg`, `apple-touch-icon.png` | The page's icon: a part with a dimension above it, in the LightBurn tool layer's orange. |
 | `help.js`, `help.html` | The step-by-step help: picture cards shown in the Help window and on a page of their own. |
 | `titleblock.js` | The drawing sheet: page sizes, title block templates and fields, the scale, and the layout used by the page and the file. |
-| `sample-part.js` | The example part shown at start. |
+| `sample-part.js` | The demo part, loaded from the link in Help. |
 | `lib/` | The library that writes and checks `.lbrn2` files. |
 | `wrangler.jsonc`, `.assetsignore` | Hosting: Cloudflare serves the files that `.assetsignore` allows, at dimit.digitools.nz. |
 
@@ -103,7 +103,7 @@ Pushing to `main` deploys automatically with Cloudflare Workers Builds (deploy c
 
 MillMage 1.0 runs the tool from its Web Tools menu, as LightBurn does. Send works the same way: hold **Shift** so the dimensions keep their position (without it they're centred). They keep their layer (T1 by default, a tool layer in MillMage too) and aren't part of any operation, so they're never machined. MillMage imports at once, without asking Import or Open.
 
-The page can't tell which program it's running in, so the wording follows the project you open: a `.mage` file says MillMage, anything else (including the example before you open a project) says LightBurn. 3D relief models in a `.mage` aren't drawn.
+The page can't tell which program it's running in, so the wording follows the project you open: a `.mage` file says MillMage, anything else (including the demo) says LightBurn. 3D relief models in a `.mage` aren't drawn.
 
 ## Not yet
 

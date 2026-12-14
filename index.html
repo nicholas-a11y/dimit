@@ -22,7 +22,7 @@
   .tool.page { width: auto; min-width: 62px; margin-left: 10px; }
   .tool.page select { font: 500 11px system-ui, sans-serif; border: 0; background: transparent; max-width: 110px; padding: 0; cursor: pointer; }
   .tool.toggle[aria-pressed=true] { background: #eaf2fd; border-color: #1a6be0; }
-  #fileName { margin-left: 8px; }
+  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #7b8794; font-size: 15px; pointer-events: none; }
   button { font: inherit; padding: 5px 10px; border: 1px solid #aaa; border-radius: 4px; background: #fff; cursor: pointer; }
   button.mode[aria-pressed=true], button.mode[aria-pressed=true]:hover { background: #1a6be0; color: #fff; border-color: #1a6be0; }
   #send { height: 62px; margin: 0 6px; padding: 0 16px 0 12px; border: 1px solid #1a6be0; border-radius: 10px; background: #1a6be0; color: #fff;
@@ -98,10 +98,8 @@
 <header>
   <div class="bar">
     <button id="openBtn" class="tool" data-icon="open" type="button" title="Open a saved LightBurn (.lbrn2) or MillMage (.mage) project"><span class="lb">Open</span></button>
-    <button id="exampleBtn" class="tool" data-icon="example" type="button" title="Go back to the example part"><span class="lb">Example</span></button>
     <input id="file" type="file" accept=".lbrn2,.mage" hidden>
     <label id="pageWrap" class="tool page" data-icon="page" hidden title="This project has pages: choose the one to dimension"><select id="page" aria-label="Page"></select></label>
-    <span id="fileName" class="hint"></span>
     <span class="grow"></span>
     <button id="sheetBtn" class="tool toggle" data-icon="sheet" type="button" aria-pressed="false" aria-controls="sheetPanel" aria-expanded="false" title="Title block: a frame and title block, at a scale, for the PDF (and LightBurn, if you choose)"><span class="lb">Title block</span></button>
     <button id="pdf" class="tool" data-icon="pdf" type="button" title="Save a PDF of the part and its dimensions at scale"><span class="lb">PDF</span></button>
@@ -145,6 +143,7 @@
 <main>
   <div id="canvasWrap">
     <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="empty"><p>Drop a saved <span class="appName">LightBurn</span> project here, or click Open.</p></div>
     <div id="seltools" hidden>
       <button id="selEdit" type="button" title="Change the text (Enter, or double-click the dimension)">Edit text</button>
       <button id="selDelete" class="danger" type="button" title="Remove this dimension (Delete)">Delete</button>
@@ -188,6 +187,7 @@
   </div>
   <div class="steps" id="helpSteps"></div>
   <p class="hint" style="margin-top: 14px">The dimensions use your drawing's coordinates. If you move the part after saving, save again and reopen it here.</p>
+  <p style="margin: 8px 0 0"><a href="./#demo" id="demoLink">Click here to load a demo project.</a></p>
 </dialog>
 <script type="module" src="app.js"></script>
 </html>
