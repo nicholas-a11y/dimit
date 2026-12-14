@@ -21,7 +21,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
    - **Angle (G):** click two straight lines, then click where the arc goes. The side you click on picks which of the four angles is measured (for example 45° or its supplement, 135°). For an angle through three points, start with a click away from any straight line: the vertex, then a point on each side (all three snap), then the arc.
    - **Leader (L):** click where the arrow points, then where the text goes, and type the note. **Shift+Enter** starts a new line; **Enter** finishes.
    - **Overall size (O):** click a part. Its width and height are added (only the width for a horizontal line, only the height for a vertical one), offset from the part by **Overall offset**. Changing that field moves them, until you drag their line to a place of your own.
-   - Scroll to zoom and drag to pan. **Esc** cancels the current pick (press it again to go back to Select), **Ctrl+Z** undoes, **Ctrl+Y** redoes and **F** fits the view.
+   - Scroll to zoom and drag to pan. **Esc** cancels the current pick (press it again to go back to Select), **Ctrl+Z** undoes, **Ctrl+Y** redoes (on a Mac **⌘Z** and **⇧⌘Z**, and the page names the Mac keys there) and **F** fits the view.
 3. **Change a dimension in Select mode (S, or Esc).** Hover over a dimension and click it. Handles appear, with a small **Edit text / Delete** toolbar beside it:
    - Drag a handle to move it: the end points (they snap), the dimension line or arc, or the text. Text moved past the end of a dimension line takes the line with it.
    - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line.
@@ -31,7 +31,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
 
 ### Snaps
 
-The bar at the bottom works like Rhino's object snaps. A red square and a label show the snap a click will take. The **Snaps** switch at its left turns them all off or on; holding **Alt** flips them while you click (a free point when they are on, a snap when they are off). Your choices are remembered.
+The bar at the bottom works like Rhino's object snaps. A red square and a label show the snap a click will take. (**Alt** is **Option ⌥** on a Mac.) The **Snaps** switch at its left turns them all off or on; holding **Alt** flips them while you click (a free point when they are on, a snap when they are off). Your choices are remembered.
 
 | Snap | Snaps to | On by default |
 | --- | --- | --- |

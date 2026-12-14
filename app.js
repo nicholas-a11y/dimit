@@ -8,7 +8,7 @@ import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.
 import { samplePartFile } from "./sample-part.js";
 import { makePdf, printSheet } from "./print.js";
 import { icon } from "./icons.js";
-import { renderSteps, STEP_CSS } from "./help.js";
+import { renderSteps, STEP_CSS, KEYS } from "./help.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("options"), svg = $("canvas"), statusEl = $("status"), wrap = $("canvasWrap");
@@ -19,8 +19,8 @@ const LINEAR = ["Click the first point.", "Click the second point.", "Click wher
 const PROMPTS = {
   s: ["Click a dimension to select it. Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it."],
   h: LINEAR, v: LINEAR, a: LINEAR,
-  d: ["Click a circle.", "Click where the label goes. Hold Alt to swap the arrows."],
-  r: ["Click a circle.", "Click where the label goes. Hold Alt to swap the arrows."],
+  d: ["Click a circle.", `Click where the label goes. Hold ${KEYS.alt} to swap the arrows.`],
+  r: ["Click a circle.", `Click where the label goes. Hold ${KEYS.alt} to swap the arrows.`],
   l: ["Click where the arrow points.", "Click where the text goes."],
   o: ["Click a part: its width and height are added."],
 };
@@ -106,7 +106,7 @@ const activeKinds = () => (snapsActive() ? SNAP_KINDS.filter((k) => snapOn[k]) :
 {
   const bar = $("snapbar");
   // the master switch first: snaps on or off (stored as "disable"); Alt flips it while held
-  const sw = Object.assign(document.createElement("label"), { className: "switch", id: "snapsSwitch", title: "Turn all snaps on or off. Holding Alt flips them while you click." });
+  const sw = Object.assign(document.createElement("label"), { className: "switch", id: "snapsSwitch", title: `Turn all snaps on or off. Holding ${KEYS.alt} flips them while you click.` });
   const box = Object.assign(document.createElement("input"), { type: "checkbox", id: "snapsOn", checked: !snapOn.disable });
   box.setAttribute("aria-label", "Snaps");
   sw.append(box, "Snaps");
@@ -135,6 +135,9 @@ const activeKinds = () => (snapsActive() ? SNAP_KINDS.filter((k) => snapOn[k]) :
   }
   bar.classList.toggle("off", snapOn.disable);
 }
+// Tooltips that name keys, in this keyboard's names
+$("undo").title = `Undo (${KEYS.undo}); redo with ${KEYS.redo}`;
+$("snapbar").title = `Object snaps: what clicked points snap to. Hold ${KEYS.alt} to suspend them.`;
 // Pictures on the toolbars, the style fields and the panels.
 const ICON_SIZE = (e) => e.classList.contains("tool") ? 32 : e.classList.contains("fld") ? 22 : e.classList.contains("iconBtn") ? 20 : e.id === "send" ? 30 : 24;
 for (const e of document.querySelectorAll("[data-icon]")) e.prepend(icon(e.dataset.icon, ICON_SIZE(e)));
@@ -395,7 +398,7 @@ function removeSelected() {
   const next = dims.filter((_, j) => j !== sel);
   sel = -1; hot = -1;
   commit(next);
-  setStatus("Dimension removed. Ctrl+Z brings it back.");
+  setStatus(`Dimension removed. ${KEYS.undo} brings it back.`);
 }
 $("selEdit").addEventListener("click", () => openEditor(sel));
 $("selDelete").addEventListener("click", removeSelected);
@@ -655,7 +658,7 @@ function undo() {
   if (!history.length) return setStatus("Nothing to undo.");
   future.push(JSON.stringify(dims)); dims = JSON.parse(history.pop());
   if (sel >= dims.length) sel = -1;
-  changed(); setStatus("Undone. Ctrl+Y redoes.");
+  changed(); setStatus(`Undone. ${KEYS.redo} redoes.`);
 }
 function redo() {
   if (!future.length) return setStatus("Nothing to redo.");

@@ -2,6 +2,11 @@
 
 import { icon } from "./icons.js";
 
+// Key names as the keyboard shows them: a Mac has ⌘ and Option where Windows and Linux have Ctrl
+// and Alt (the page accepts both either way). LightBurn's browser on a Mac says Macintosh too.
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+export const KEYS = isMac ? { undo: "⌘Z", redo: "⇧⌘Z", alt: "Option ⌥" } : { undo: "Ctrl+Z", redo: "Ctrl+Y", alt: "Alt" };
+
 export const STEPS = [
   { title: "Open your project", icons: ["open"],
     text: "Save your project in LightBurn. Drop the file here, or click Open." },
@@ -12,7 +17,7 @@ export const STEPS = [
   { title: "Place it", icons: ["a"],
     text: "Click two points, then where the dimension goes. For a circle, click it, then the label." },
   { title: "Change it", icons: ["s", "undo"],
-    text: "Select a dimension to drag it. Double-click to edit its text. Delete removes it, Ctrl+Z undoes." },
+    text: `Select a dimension to drag it. Double-click to edit its text. Delete removes it, ${KEYS.undo} undoes.` },
   { title: "Style", icons: ["layer", "font", "textSize", "arrow"],
     text: "The third row sets the layer, text, decimals and arrows." },
   { title: "Title block", icons: ["sheet"],
