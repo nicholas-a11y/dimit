@@ -31,7 +31,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
 
 ### Snaps
 
-The bar at the bottom works like Rhino's object snaps. A red square and a label show the snap a click will take. Hold **Alt** to click without snapping, or tick **Disable**. Your choice is remembered.
+The bar at the bottom works like Rhino's object snaps. A red square and a label show the snap a click will take. The **Snaps** switch at its left turns them all off or on; holding **Alt** flips them while you click (a free point when they are on, a snap when they are off). Your choices are remembered.
 
 | Snap | Snaps to | On by default |
 | --- | --- | --- |

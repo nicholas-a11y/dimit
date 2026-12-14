@@ -83,7 +83,7 @@ form.addEventListener("input", (e) => {
 // ---------- object snaps (like Rhino's Osnap bar) ----------
 // Page settings, not file settings: kept in localStorage, outside the form.
 
-const SNAP_LABELS = { end: "End", near: "Near", mid: "Mid", cen: "Centre", int: "Cross", perp: "Perp.", tan: "Tangent", quad: "Quad", knot: "Node", disable: "Off" };
+const SNAP_LABELS = { end: "End", near: "Near", mid: "Mid", cen: "Centre", int: "Cross", perp: "Perp.", tan: "Tangent", quad: "Quad", knot: "Node" };
 const SNAP_TIPS = {
   end: "Ends of open lines and curves, and corners",
   near: "Any point on a line or curve (only when no other snap is close)",
@@ -104,11 +104,23 @@ let altHeld = false; // Alt suspends the snaps while held (as in Rhino)
 const snapsActive = () => !snapOn.disable !== altHeld;
 const activeKinds = () => (snapsActive() ? SNAP_KINDS.filter((k) => snapOn[k]) : []);
 {
-  // one toggle button per snap: a picture of the point it finds, and a short word
   const bar = $("snapbar");
-  for (const k of [...SNAP_KINDS, "disable"]) {
-    const b = Object.assign(document.createElement("button"), { type: "button", className: "snap" + (k === "disable" ? " disable" : ""), id: "snap-" + k,
-      title: SNAP_TIPS[k] ?? "Turn all snaps off (or hold Alt)" });
+  // the master switch first: snaps on or off (stored as "disable"); Alt flips it while held
+  const sw = Object.assign(document.createElement("label"), { className: "switch", id: "snapsSwitch", title: "Turn all snaps on or off. Holding Alt flips them while you click." });
+  const box = Object.assign(document.createElement("input"), { type: "checkbox", id: "snapsOn", checked: !snapOn.disable });
+  box.setAttribute("aria-label", "Snaps");
+  sw.append(box, "Snaps");
+  box.addEventListener("change", () => {
+    snapOn.disable = !box.checked;
+    localStorage.setItem(SNAP_KEY, JSON.stringify(snapOn));
+    bar.classList.toggle("off", snapOn.disable);
+    box.blur();
+    refreshSnap();
+  });
+  bar.append(sw);
+  // one toggle button per snap: a picture of the point it finds, and a short word
+  for (const k of SNAP_KINDS) {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "snap", id: "snap-" + k, title: SNAP_TIPS[k] });
     b.setAttribute("aria-pressed", String(snapOn[k]));
     b.append(icon(k, 26, { snap: true }), SNAP_LABELS[k]);
     b.addEventListener("click", () => {
