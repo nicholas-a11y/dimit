@@ -3,24 +3,22 @@
 import { icon } from "./icons.js";
 
 export const STEPS = [
-  { title: "Open your project", icons: ["open", "example"],
-    text: "In LightBurn (or MillMage), save your project. Drop the .lbrn2 or .mage file on the page, or click Open. Example brings back the example part." },
-  { title: "Pick a page", icons: ["page"],
-    text: "A project with pages opens on the page that was showing. Pick another under Page. Each page keeps its own dimensions." },
+  { title: "Open your project", icons: ["open"],
+    text: "Save your project in LightBurn. Drop the file here, or click Open." },
   { title: "Pick a tool", icons: ["h", "v", "a", "g", "d", "r", "l", "o"],
-    text: "Horizontal, vertical, aligned, angle, diameter, radius, note (an arrow with text) or overall size." },
+    text: "Horizontal, vertical, aligned, angle, diameter, radius, note or overall size." },
   { title: "Click points", icons: [["end", 1], ["mid", 1], ["cen", 1]],
-    text: "Points snap to the drawing: the red mark shows where. Choose snaps in the bottom bar, or turn them all off with its Snaps switch. Hold Alt to click without snapping." },
+    text: "Points snap to the drawing where the red mark shows. Hold Alt to click without snapping." },
   { title: "Place it", icons: ["a"],
-    text: "Two points, then click where the line goes. Angle: two lines (or three points), then the arc. Circle: click it, then the label. Size: click a part." },
+    text: "Click two points, then where the dimension goes. For a circle, click it, then the label." },
   { title: "Change it", icons: ["s", "undo"],
-    text: "Select, then drag the handles. Double-click (or Enter) edits the text, Delete removes it. Ctrl+Z undoes, Ctrl+Y redoes. Scroll to zoom, drag to pan." },
+    text: "Select a dimension to drag it. Double-click to edit its text. Delete removes it, Ctrl+Z undoes." },
   { title: "Style", icons: ["layer", "font", "textSize", "arrow"],
-    text: "The third row sets the layer, font, text size, decimals, arrows and gaps. Hover a field to see what it is." },
+    text: "The third row sets the layer, text, decimals and arrows." },
   { title: "Sheet", icons: ["sheet"],
-    text: "Sheet adds a frame and a title block, for the PDF and (if you choose) for LightBurn. Fill it in on the panel that opens." },
+    text: "Adds a frame and a title block. Fill it in on the panel that opens." },
   { title: "Send", icons: ["send", "pdf"],
-    text: "Hold Shift and click Send, so the dimensions land on your drawing. PDF saves the part and its dimensions at scale, to print." },
+    text: "Hold Shift and click Send to put the dimensions on your drawing. PDF saves a sheet to print." },
 ];
 
 /** Fills `box` with one card per step. */
