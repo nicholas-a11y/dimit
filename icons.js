@@ -31,6 +31,15 @@ export const ICONS = {
   arrow: { s: ["M14 11h14", "M4 22h10", "M4 19v6", "M14 19v6"], f: ["M4 11l10-4.5v9z"] },
   gap: { p: ["M4 21h24v7H4z"], s: ["M12 4v12", "M20 4v12"], r: ["M24 16v5", "M22 16h4", "M22 21h4"] },
   extend: { p: ["M8 13v13", "M24 13v13"], s: ["M8 5v8", "M24 5v8", "M8 13h16"] },
+  // arrowheads, pointing left at an extension line
+  "head-arrow": { s: ["M6 8v16", "M6 16h22"], f: ["M6 16l12-3v6z"] },
+  "head-dot": { s: ["M6 8v16", "M6 16h22"], f: [C(6, 16, 3)] },
+  "head-tick": { s: ["M6 8v16", "M6 16h22", "M2 20l8-8"] },
+  "head-short": { s: ["M6 8v16", "M6 16h22"], f: ["M6 16l7-3v6z"] },
+  "head-open": { s: ["M6 8v16", "M6 16h22", "M18 13l-12 3 12 3"] },
+  "head-thin": { s: ["M6 8v16", "M6 16h22"], f: ["M6 16l12-1.8v3.6z"] },
+  "head-thinner": { s: ["M6 8v16", "M6 16h22"], f: ["M6 16l12-1v2z"] },
+  "head-none": { s: ["M6 8v16", "M6 16h22"] },
   offset: { p: ["M6 17h20v10H6z"], s: ["M6 7h20", "M6 5v4", "M26 5v4"], r: ["M16 9v8", "M14 9h4", "M14 17h4"] },
 };
 

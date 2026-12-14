@@ -2,7 +2,7 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, LAYER_COLOURS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union } from "./tool.js";
+import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union } from "./tool.js";
 import { readDrawing, findSnap, SNAP_KINDS, nearestCircle, nearestItem, nearestLine, defaultMaterialLayer } from "./read.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
@@ -32,6 +32,8 @@ const ANGLE_POINTS = [ANGLE_LINES[0], "Click the first point the angle is measur
 const layerSel = form.elements.layer;
 for (const [v, t] of [[30, "T1 (tool layer)"], [31, "T2 (tool layer)"], ...Array.from({ length: 30 }, (_, i) => [i, `C${String(i).padStart(2, "0")}`])])
   layerSel.append(new Option(t, v));
+for (const [k, [label]] of Object.entries(ARROW_STYLES)) form.elements.arrowStyle.append(new Option(label, k));
+const showArrowPic = () => $("arrowPic").replaceChildren(icon("head-" + form.elements.arrowStyle.value, 26));
 const STYLE_KEY = "dimit-style";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(STYLE_KEY) ?? "{}"); } catch { return {}; } })();
 for (const [k, v] of Object.entries({ ...DEFAULTS, ...saved, dims: DEFAULTS.dims })) {
@@ -40,12 +42,15 @@ for (const [k, v] of Object.entries({ ...DEFAULTS, ...saved, dims: DEFAULTS.dims
 }
 const read = () => Object.fromEntries([...form.elements].filter((e) => e.name).map((e) =>
   [e.name, e.type === "checkbox" ? e.checked : e.type === "number" || e.name === "layer" ? Number(e.value) : e.value]));
+if (!ARROW_STYLES[form.elements.arrowStyle.value]) form.elements.arrowStyle.value = DEFAULTS.arrowStyle;
+showArrowPic();
 form.addEventListener("submit", (e) => e.preventDefault());
 form.addEventListener("input", (e) => {
   if (e.target.name !== "dims" && e.target.name !== "tb") {
     const { dims, tb, ...style } = read();
     localStorage.setItem(STYLE_KEY, JSON.stringify(style));
   }
+  if (e.target.name === "arrowStyle") showArrowPic();
   renderDims(); renderOverlay();
 });
 

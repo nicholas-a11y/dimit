@@ -30,11 +30,12 @@
   #send .txt { display: flex; flex-direction: column; gap: 2px; }
   #sendLabel { font-weight: 600; font-size: 14px; white-space: nowrap; }
   #sendHint { font-size: 11.5px; opacity: .9; white-space: nowrap; }
-  form#options { gap: 4px 14px; padding-left: 4px; padding-bottom: 2px; }
+  form#options { gap: 4px 10px; padding-left: 4px; padding-bottom: 2px; }
   .fld { display: inline-flex; align-items: center; gap: 4px; height: 34px; }
   .fld input, .fld select { font: inherit; font-size: 13px; height: 28px; padding: 0 4px; border: 1px solid #c9d1da; border-radius: 5px; background: #fff; }
-  .fld input[type=number] { width: 54px; }
-  .fld input#font { width: 140px; }
+  .fld input[type=number] { width: 50px; }
+  .fld input#font { width: 130px; }
+  .fld select#arrowStyle { width: 116px; }
   .unit { color: #7b8794; font-size: 12px; }
   .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); flex: none; }
   main { display: flex; min-height: 0; }
@@ -129,6 +130,7 @@
     <span class="sep" style="height: 26px"></span>
     <label class="fld" data-icon="textSize" title="Text size (mm)"><input id="textSize" name="textSize" type="number" min="0.5" step="any" aria-label="Text size (mm)"></label>
     <label class="fld" data-icon="decimals" title="Decimal places"><input id="decimals" name="decimals" type="number" min="0" max="4" step="1" aria-label="Decimal places"></label>
+    <label class="fld" title="Arrowhead"><span id="arrowPic"></span><select id="arrowStyle" name="arrowStyle" aria-label="Arrowhead"></select></label>
     <label class="fld" data-icon="arrow" title="Arrow length (mm)"><input id="arrow" name="arrow" type="number" min="0" step="any" aria-label="Arrow length (mm)"></label>
     <label class="fld" data-icon="gap" title="Gap between the part and the extension lines (mm)"><input id="gap" name="gap" type="number" min="0" step="any" aria-label="Gap to part (mm)"></label>
     <label class="fld" data-icon="extend" title="How far extension lines go past the dimension line (mm)"><input id="extend" name="extend" type="number" min="0" step="any" aria-label="Line overshoot (mm)"></label>

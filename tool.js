@@ -52,12 +52,22 @@ export const LAYER_COLOURS = [
   "#F36926", "#0C96D9",
 ];
 
+// Arrowheads, by name: [label, length as a share of the arrow size, half-width as a share of it].
+export const ARROW_STYLES = {
+  arrow: ["Arrow", 1, 1 / 6], dot: ["Dot"], tick: ["Tick"], short: ["Short arrow", 0.6, 1 / 6],
+  open: ["Open arrow", 1, 1 / 6], thin: ["Thin arrow", 1, 1 / 10], thinner: ["Thinner arrow", 1, 1 / 16], none: ["No arrow"],
+};
+// Arrows turn to point in from outside when there's no room between the ends; the others stay put.
+const POINTED = new Set(["arrow", "short", "open", "thin", "thinner"]);
+const roomInside = (o, length) => length >= 2.5 * o.arrow || !POINTED.has(o.arrowStyle);
+
 export const DEFAULTS = {
   layer: 30,        // T1: never cut or engraved unless the user enables it
   textSize: 3,      // mm (font size, as LightBurn's H)
   decimals: 1,
   font: "Arial",
-  arrow: 2.5,       // arrowhead length, mm
+  arrow: 2.5,       // arrowhead length, mm (the size of a dot or tick)
+  arrowStyle: "arrow", // one of ARROW_STYLES
   gap: 2,           // gap between the part and an extension line, mm
   extend: 1.5,      // how far extension lines run past the dimension line, mm
   offset: 8,        // distance of "overall size" dimensions from the part edge, mm
@@ -126,10 +136,12 @@ function check(o) {
   const offset = n("offset", 0, 1000);
   dims = dims.map((d) => d.edge === undefined ? d
     : { ...d, at: d.type === "h" ? [d.at[0], d.edge - offset] : [d.edge - offset, d.at[1]] });
+  const arrowStyle = String(o.arrowStyle ?? "arrow");
+  if (!ARROW_STYLES[arrowStyle]) throw new Error(`arrowStyle must be one of ${Object.keys(ARROW_STYLES).join(", ")}`);
   const font = String(o.font ?? "").trim();
   if (!font) throw new Error("font can't be empty");
   return {
-    layer: lay, decimals, font, dims, tb: checkTitleBlock(o.tb ?? TB_DEFAULTS),
+    layer: lay, decimals, font, dims, arrowStyle, tb: checkTitleBlock(o.tb ?? TB_DEFAULTS),
     textSize: n("textSize", 0.5, 100), arrow: n("arrow", 0, 50), gap: n("gap", 0, 50), extend: n("extend", 0, 50),
   };
 }
@@ -205,16 +217,27 @@ function sideText(o, at, side, str) {
 }
 const textWidth = (o, str) => CHAR_W * o.textSize * Math.max(...linesOf(str).map((l) => l.length));
 
-// A filled-looking arrowhead: a closed triangle with its tip at `tip`, pointing along `dir`.
+// The arrowhead at `tip`, pointing along `dir`, in the chosen style (null for none). Arrows are
+// closed triangles (filled in the preview and the PDF); an open arrow is two lines; a dot is a
+// closed circle; a tick is a 45° slash, the same way round at both ends.
 function arrowhead(o, tip, dir) {
-  const back = mulv(dir, -o.arrow), side = mulv(perp(dir), o.arrow / 6);
-  const b = add(tip, back);
-  return polyline({ layer: o.layer, points: [tip, add(b, side), sub(b, side)], closed: true });
+  const s = o.arrowStyle, L = o.arrow;
+  if (s === "none" || L <= 0) return null;
+  if (s === "dot") return pathFrom(o.layer, arcD(tip, L / 5, 0, 2 * Math.PI) + "Z");
+  if (s === "tick") {
+    const v = mulv(unit([dir[0] - dir[1], dir[0] + dir[1]]), L / 2);
+    return line(o, sub(tip, v), add(tip, v));
+  }
+  const [, len, half] = ARROW_STYLES[s];
+  const b = add(tip, mulv(dir, -L * len)), side = mulv(perp(dir), L * half);
+  return s === "open" ? polyline({ layer: o.layer, points: [add(b, side), tip, sub(b, side)] })
+    : polyline({ layer: o.layer, points: [tip, add(b, side), sub(b, side)], closed: true });
 }
 const line = (o, a, b) => polyline({ layer: o.layer, points: [a, b] });
 
 // An arc as cubic Beziers, at most 90° each.
-function arc(o, c, R, a0, sweep) {
+const arc = (o, c, R, a0, sweep) => pathFrom(o.layer, arcD(c, R, a0, sweep));
+function arcD(c, R, a0, sweep) {
   const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9)), step = sweep / n;
   const k = (4 / 3) * Math.tan(step / 4) * R;
   let d = `M${polar(c, R, a0).join(" ")}`;
@@ -224,7 +247,7 @@ function arc(o, c, R, a0, sweep) {
     const c0 = add(p0, mulv([-Math.sin(t0), Math.cos(t0)], k)), c1 = sub(p1, mulv([-Math.sin(t1), Math.cos(t1)], k));
     d += `C${c0.join(" ")} ${c1.join(" ")} ${p1.join(" ")}`;
   }
-  return pathFrom(o.layer, d);
+  return d;
 }
 
 // Each kind gives { shapes, grips }: grips are the handles the page lets the user drag,
@@ -247,7 +270,7 @@ function linear(o, d) {
   // the line runs under moved text, if that is beyond an end
   const s = dot(sub(anchor, q1), w), half = textWidth(o, str) / 2 + 0.5;
   const lo = d.to ? Math.min(0, s - half) : 0, hi = d.to ? Math.max(span, s + half) : span;
-  if (span >= 2.5 * o.arrow) {
+  if (roomInside(o, span)) {
     // arrows inside, pointing out to the extension lines
     shapes.push(line(o, add(q1, mulv(w, lo)), add(q1, mulv(w, hi))), arrowhead(o, q1, mulv(w, -1)), arrowhead(o, q2, w));
   } else {
@@ -300,7 +323,7 @@ function angular(o, d) {
   }
   const tan = (a) => mulv([-Math.sin(a), Math.cos(a)], sg); // direction of the sweep at angle a
   const e1 = polar(c, R, a1), e2 = polar(c, R, a2);
-  if (R > 1e-9 && R * Math.abs(sweep) >= 2.5 * o.arrow) {
+  if (R > 1e-9 && roomInside(o, R * Math.abs(sweep))) {
     shapes.push(arc(o, c, R, a1, sweep), arrowhead(o, e1, mulv(tan(a1), -1)), arrowhead(o, e2, tan(a2)));
   } else if (R > 1e-9) {
     // too short: the arc runs on past both ends, arrows outside pointing in
@@ -332,7 +355,7 @@ function leader(o, d) {
 }
 
 const KINDS = { h: linear, v: linear, a: linear, d: circular, r: circular, g: angular, l: leader };
-const build = (o, d) => KINDS[d.type](o, d);
+const build = (o, d) => { const r = KINDS[d.type](o, d); return { ...r, shapes: r.shapes.filter(Boolean) }; };
 
 /**
  * The handles of dimension i: [{ keys, p, snap }]. Handles at the same place are merged, so that

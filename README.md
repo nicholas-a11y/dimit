@@ -10,7 +10,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
 
 - **Top row:** Open, Example and Page on the left; **Sheet**, **PDF**, **Send** and **Help** on the right.
 - **Second row:** the dimension tools, Undo, Clear and Fit.
-- **Third row: the dimension style.** Layer, font, text size, decimals, arrow length, gap to the part, line overshoot and the offset of Overall size, all in mm. Hover a field for its name. The part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default); the swatch beside Layer shows the dimensions' colour.
+- **Third row: the dimension style.** Layer, font, text size, decimals, arrow length, gap to the part, line overshoot and the offset of Overall size, all in mm, and the arrowhead: arrow, dot, tick, short, open, thin or thinner arrow, or none (for every dimension and leader; the arrow length sets the size of a dot or tick, and only arrows turn to point in from outside when a dimension is too short for them). Hover a field for its name. The part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default); the swatch beside Layer shows the dimensions' colour.
 - **Help** shows the steps as picture cards. **Open in its own window** shows the same steps on a page of their own (`help.html`).
 
 1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open**. MillMage projects (`.mage`) open too. **Example** goes back to the example part (if your project has dimensions, click it twice).
