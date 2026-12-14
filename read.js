@@ -461,14 +461,40 @@ function segIntersect(p, q, r, s) { // segments p-q and r-s
 }
 
 /**
+ * Tracking lines from an end point, like Rhino's: the straight continuations of the curves that end
+ * at p, as [{ p, d }] (d a unit direction; a corner gives one per side). A curve continues along its
+ * tangent there.
+ */
+export function trackLines(drawing, p) {
+  const out = [];
+  const add = (from, to) => {
+    const dx = to[0] - from[0], dy = to[1] - from[1], l = Math.hypot(dx, dy);
+    if (l < 1e-9) return false;
+    const d = [dx / l, dy / l];
+    if (!out.some((t) => Math.abs(t.d[0] * d[1] - t.d[1] * d[0]) < 1e-6)) out.push({ p, d });
+    return true;
+  };
+  for (const it of drawing.items) {
+    if (p[0] < it.box[0] - 1e-6 || p[0] > it.box[2] + 1e-6 || p[1] < it.box[1] - 1e-6 || p[1] > it.box[3] + 1e-6) continue;
+    for (const s of it.segs) {
+      if (dist2(s.a, p) < 1e-10) { if (!s.c0 || !add(s.a, s.c0)) add(s.a, s.c0 ? (dist2(s.c1, s.a) > 1e-18 ? s.c1 : s.b) : s.b); }
+      if (dist2(s.b, p) < 1e-10) { if (!s.c0 || !add(s.c1, s.b)) add(s.c0 && dist2(s.c0, s.b) > 1e-18 ? s.c0 : s.a, s.b); }
+    }
+  }
+  return out;
+}
+
+/**
  * The object snap for the pointer at p, like Rhino's: { p, kind } or null.
  *   on    the kinds that are switched on (a Set or array of SNAP_KINDS)
  *   from  the point picked before, for perp and tan (or null)
  *   tol   how far from p a snap may be (mm)
+ *   tracks  tracking lines (from trackLines): with int on, where two of them cross, or one crosses
+ *           a curve, is an "int" too; the snap then carries the lines it used as `lines`
  * The nearest point snap within tol wins (end, mid, cen, int, perp, tan, quad, knot). If there is
  * none, hovering on a circle or arc's outline snaps to its centre (cen); failing that, near.
  */
-export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null } = {}) {
+export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null, tracks = [] } = {}) {
   on = new Set(on);
   let best = null, bestD = tol * (1 + 1e-9);
   // the first offer wins a tie (a corner that is also an arc's quadrant is reported as "end")
@@ -489,6 +515,27 @@ export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null } = {})
         // a join, where both segments end, is an "end", not an intersection
         if (x && !(atEnd(segs[i], x) && atEnd(segs[j], x))) offer(x, "int");
       }
+  }
+  if (on.has("int") && tracks.length) {
+    const cross = (a, b) => { // where two lines cross
+      const det = a.d[0] * b.d[1] - a.d[1] * b.d[0];
+      if (Math.abs(det) < 1e-9) return null;
+      const t = ((b.p[0] - a.p[0]) * b.d[1] - (b.p[1] - a.p[1]) * b.d[0]) / det;
+      return [a.p[0] + t * a.d[0], a.p[1] + t * a.d[1]];
+    };
+    const at = (q, lines) => { const d = Math.sqrt(dist2(p, q)); if (d < bestD) { bestD = d; best = { p: q, kind: "int", lines }; } };
+    // a point where a tracking line starts is that end, not a new intersection
+    const fresh = (q) => !tracks.some((t) => dist2(t.p, q) < 1e-10);
+    for (let i = 0; i < tracks.length; i++) for (let j = i + 1; j < tracks.length; j++) {
+      const x = cross(tracks[i], tracks[j]);
+      if (x && fresh(x)) at(x, [tracks[i], tracks[j]]);
+    }
+    for (const t of tracks) {
+      // the piece of the line near p, against the curves near p
+      const s0 = (p[0] - t.p[0]) * t.d[0] + (p[1] - t.p[1]) * t.d[1];
+      const a = [t.p[0] + (s0 - 2 * tol) * t.d[0], t.p[1] + (s0 - 2 * tol) * t.d[1]], b = [t.p[0] + (s0 + 2 * tol) * t.d[0], t.p[1] + (s0 + 2 * tol) * t.d[1]];
+      for (const s of segs) { const f = fineOf(s); for (let i = 0; i + 1 < f.length; i++) { const x = segIntersect(a, b, f[i], f[i + 1]); if (x && fresh(x)) at(x, [t]); } }
+    }
   }
   if (from && (on.has("perp") || on.has("tan"))) for (const s of segs) {
     if (!s.c0) {

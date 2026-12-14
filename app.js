@@ -3,7 +3,7 @@
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
 import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union } from "./tool.js";
-import { readDrawing, findSnap, SNAP_KINDS, nearestCircle, nearestItem, nearestLine, defaultMaterialLayer } from "./read.js";
+import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestLine, defaultMaterialLayer } from "./read.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
 import { makePdf, printSheet } from "./print.js";
@@ -89,7 +89,7 @@ const SNAP_TIPS = {
   near: "Any point on a line or curve (only when no other snap is close)",
   mid: "Midpoints of straight segments and arcs",
   cen: "Centres of circles, arcs, rectangles, polygons and ellipses. Hover on a circle's outline to snap to its centre.",
-  int: "Where two lines or curves cross",
+  int: "Where two lines or curves cross, or would cross if extended: rest on each end for a moment first",
   perp: "Second point: perpendicular from the first point to a line or curve",
   tan: "Second point: tangent from the first point to a circle or curve",
   quad: "Quadrant points (0°, 90°, 180°, 270°) of circles, arcs and ellipses",
@@ -136,6 +136,20 @@ let picks = [];              // what was picked so far for the dimension being m
 let hover = null;            // pointer position in mm
 let snap = null;             // object snap under the pointer: { p, kind }
 let hoverLine = null;        // Angle: the line under the pointer, [a, b]
+// Tracking, like Rhino's: pause on an end and its line's continuation can be crossed with another's
+let tracked = [], trackedFor = null; // [{ p, lines }], newest last, for the drawing trackedFor
+let dwell = null, dwellAt = null;    // the timer that adds the end under the pointer
+const TRACK_MAX = 3, DWELL_MS = 250;
+const trackList = () => (trackedFor === drawing ? tracked : []);
+function forgetTracks() { tracked = []; clearTimeout(dwell); dwell = dwellAt = null; }
+function addTrack(p) {
+  if (trackedFor !== drawing) { tracked = []; trackedFor = drawing; }
+  if (tracked.some((t) => t.p[0] === p[0] && t.p[1] === p[1])) return;
+  const lines = trackLines(drawing, p);
+  if (!lines.length) return;
+  tracked = [...tracked, { p, lines }].slice(-TRACK_MAX);
+  updateSnap(hover); renderOverlay();
+}
 let view = null;             // { x, y, w, h }: the SVG viewBox (y is flipped: v = -y)
 let sel = -1;                // selected dimension
 let hot = -1;                // dimension under the pointer (Select)
@@ -306,6 +320,14 @@ function renderOverlay() {
   }
   if (sel >= 0 && mode === "s" && !editing) {
     try { for (const g of grips(read(), sel)) mark(g.p, "#d81b60", 4, "#fff"); } catch { /* invalid style: nothing to show */ }
+  }
+  for (const t of trackList()) { // tracked ends: a small cross
+    const c = 5 * k;
+    el("path", { d: `M${t.p[0] - c} ${t.p[1]}h${2 * c}M${t.p[0]} ${t.p[1] - c}v${2 * c}`, stroke: "#1565c0", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }, gOverlay);
+  }
+  for (const l of snap?.lines ?? []) { // the tracking lines that meet at the snap, a little past it
+    const s = (snap.p[0] - l.p[0]) * l.d[0] + (snap.p[1] - l.p[1]) * l.d[1], far = s + Math.sign(s || 1) * 40 * k;
+    el("line", { x1: l.p[0], y1: l.p[1], x2: l.p[0] + far * l.d[0], y2: l.p[1] + far * l.d[1], stroke: "#1565c0", "stroke-dasharray": "5 4", "stroke-width": 1, opacity: 0.8, "vector-effect": "non-scaling-stroke" }, gOverlay);
   }
   if (snap) {
     mark(snap.p, "#d00");
@@ -625,7 +647,7 @@ function prompt() {
 
 function setMode(m) {
   if (editing) closeEditor(true);
-  mode = m; picks = []; hot = -1;
+  mode = m; picks = []; hot = -1; forgetTracks();
   if (m !== "s") sel = -1;
   for (const b of document.querySelectorAll("button.mode")) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
   svg.style.cursor = m === "s" ? "default" : "crosshair";
@@ -638,6 +660,7 @@ const samePoint = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6;
 function click(p) {
   updateSnap(p);
   if (picksPoint()) p = [...(snap?.p ?? p)];
+  forgetTracks(); // tracking lines are for one pick
   if ("hva".includes(mode)) {
     if (picks.length < 2) {
       if (picks.length === 1 && samePoint(p, picks[0])) return setStatus("That's the same point. Click a different one.", true);
@@ -707,7 +730,13 @@ function updateSnap(p) {
   hoverLine = mode === "g" && p && drawing && picks.length < 2 && !angleByPoints() && !drag ? nearestLine(drawing, p, tol()) : null;
   const on = activeKinds();
   const from = drag ? null : ("hva".includes(mode) && picks.length === 1) || (angleByPoints() && picks.length < 3) ? picks[0] : null;
-  snap = drawing && p && picksPoint() && on.length ? findSnap(drawing, p, tol(), { on, from }) : null;
+  snap = drawing && p && picksPoint() && on.length ? findSnap(drawing, p, tol(), { on, from, tracks: trackList().flatMap((t) => t.lines) }) : null;
+  // resting on an end for a moment starts tracking from it
+  const at = snap?.kind === "end" ? snap.p : null;
+  if (at !== dwellAt) {
+    clearTimeout(dwell); dwellAt = at;
+    dwell = at && setTimeout(() => { if (dwellAt === at) addTrack(at); }, DWELL_MS);
+  }
 }
 function refreshSnap() { updateSnap(hover); renderDims(); renderOverlay(); }
 
@@ -810,7 +839,8 @@ document.addEventListener("keydown", (e) => {
   if (e.target.closest?.("input, select, textarea") || $("help").open) return;
   const key = e.key.toLowerCase();
   if (e.key === "Escape") {
-    if (picks.length) { picks = []; prompt(); refreshSnap(); }
+    if (trackList().length) { forgetTracks(); refreshSnap(); }
+    else if (picks.length) { picks = []; prompt(); refreshSnap(); }
     else if (mode !== "s") setMode("s");
     else select(-1);
   } else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }

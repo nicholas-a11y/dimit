@@ -39,11 +39,13 @@ The bar at the bottom works like Rhino's object snaps. A red square and a label 
 | Near | Any point on a line or curve. Used only when no other snap is in reach. | no |
 | Mid | Midpoints of straight segments and of arcs | yes |
 | Cen | Centres of circles, arcs, rectangles, polygons, stars and ellipses. Hovering a circle's or arc's outline also gives its centre, when no point is closer. | yes |
-| Int | Where two lines or curves cross (not where they simply join) | yes |
+| Int | Where two lines or curves cross (not where they simply join), and where they would cross if extended (see Tracking below) | yes |
 | Perp | Second point only: the foot of the perpendicular from the first point to a line or curve | yes |
 | Tan | Second point only: the tangent point from the first point to a circle, arc or curve | yes |
 | Quad | 0°, 90°, 180° and 270° points of circles, ellipses and arcs (only those on the arc) | yes |
 | Knot | Smooth nodes where two Bezier segments meet (traced or imported curves) | no |
+
+**Tracking:** rest the pointer on an end for a moment and a small blue cross marks it. Its line (or the tangent of its curve) now carries on past the end: where it would meet another tracked line, or a line or curve of the drawing, snaps as Int (Cross), with the lines shown dashed. A corner tracks both of its sides. The last three ends are kept; a pick or Esc clears them.
 
 The nearest snap within 10 screen pixels wins. Arcs are recognised in Bezier segments that are circular (rounded rectangle corners, slots, fillets), and their centre and midpoint are exact.
 
