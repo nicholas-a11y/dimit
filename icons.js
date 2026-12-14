@@ -1,5 +1,5 @@
 // The page's icons: small line drawings on a 32 × 32 grid, so the tools read without words.
-// Grey (p) is the part, black (s, f) the dimension, red (r, rf) a snap point.
+// Grey (p) is the part, black (s, f) the dimension, red (r, rf) a snap point or a distance.
 
 const C = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
 
@@ -21,7 +21,17 @@ export const ICONS = {
   page: { p: ["M17 11V6.5h9l1.5 4.5"], s: ["M3 27V11h2.5V5.5h10.5l1.5 5.5H29v16z"] },
   send: { p: ["M17 7h11v18H17z"], s: ["M3 16h14", "M12.5 11.5L17 16l-4.5 4.5"] },
   pdf: { s: ["M8 4h11l6 6v18H8z", "M19 4v6h6", "M16.5 13v9", "M13 18.5l3.5 3.5 3.5-3.5"] },
-  titleblock: { p: ["M17 20h10v7H17z"], s: ["M5 5h22v22H5z", "M17 20h10", "M17 20v7", "M22 20v7"] },
+  sheet: { p: ["M9 12h12v6H9z"], s: ["M3 4h26v24H3z", "M9 8h12", "M9 6.5v3", "M21 6.5v3", "M3 22h26", "M14 22v6", "M22 22v6"] },
+  help: { s: [C(16, 16, 12), "M12.5 12.5a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.2-1.5 2.3v1"], f: [C(16, 23, 1.4)] },
+  close: { s: ["M8 8l16 16", "M24 8L8 24"] },
+  layer: { s: ["M16 5l12 6-12 6-12-6z", "M4 16l12 6 12-6", "M4 21l12 6 12-6"] },
+  font: { s: ["M3 25l7-18 7 18", "M5.8 19h8.4", "M28 18v7", C(24.5, 21.5, 3.5)] },
+  textSize: { s: ["M4 25L10 8l6 17", "M6.5 19h7", "M25 7v18"], f: ["M25 6l-3 4.5h6z", "M25 26l-3-4.5h6z"] },
+  decimals: { s: ["M4 16a3.5 6 0 1 0 7 0a3.5 6 0 1 0-7 0", "M20 16a3.5 6 0 1 0 7 0a3.5 6 0 1 0-7 0"], f: [C(15.5, 21.5, 1.7)] },
+  arrow: { s: ["M14 11h14", "M4 22h10", "M4 19v6", "M14 19v6"], f: ["M4 11l10-4.5v9z"] },
+  gap: { p: ["M4 21h24v7H4z"], s: ["M12 4v12", "M20 4v12"], r: ["M24 16v5", "M22 16h4", "M22 21h4"] },
+  extend: { p: ["M8 13v13", "M24 13v13"], s: ["M8 5v8", "M24 5v8", "M8 13h16"] },
+  offset: { p: ["M6 17h20v10H6z"], s: ["M6 7h20", "M6 5v4", "M26 5v4"], r: ["M16 9v8", "M14 9h4", "M14 17h4"] },
 };
 
 export const SNAP_ICONS = {
@@ -62,6 +72,7 @@ export function icon(name, size = 32, { snap = false } = {}) {
     add(def.p, { fill: "currentColor", "fill-opacity": "0.1", "stroke-opacity": "0.45" });
     add(def.s, {});
     add(def.f, { fill: "currentColor", stroke: "none" });
+    add(def.r, { stroke: "#d63031" });
   }
   return svg;
 }

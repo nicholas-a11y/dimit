@@ -8,21 +8,26 @@ Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click th
 
 The toolbar, the snap bar and the main buttons are pictures with a short word, so the page can be used without reading English: grey is the part, black the dimension, red the snap point. Hover a button for its full name and keyboard shortcut.
 
-1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open project…**. MillMage projects (`.mage`) open too. **Example** goes back to the example part (if your project has dimensions, click it twice).
+- **Top row:** Open, Example and Page on the left; **Sheet**, **PDF**, **Send** and **Help** on the right.
+- **Second row:** the dimension tools, Undo, Clear and Fit.
+- **Third row: the dimension style.** Layer, font, text size, decimals, arrow length, gap to the part, line overshoot and the offset of Overall size, all in mm. Hover a field for its name.
+- **Help** shows the steps as picture cards. **Open in its own window** shows the same steps on a page of their own (`help.html`).
+
+1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open**. MillMage projects (`.mage`) open too. **Example** goes back to the example part (if your project has dimensions, click it twice).
    - **Pages (LightBurn 2.2):** the tool shows one page at a time, starting with the page that was showing when you saved. Choose another from **Page** at the top; each page keeps its own dimensions (and undo), and Send and Save PDF use only the page showing. To keep the dimensions off your working page, duplicate the page in LightBurn, save, and dimension the copy. Before you send, show that page in LightBurn: the dimensions land on the page you're looking at.
 2. Pick a dimension type, then click on the drawing:
    - **Horizontal (H), Vertical (V), Aligned (A):** click two points, then click where the dimension line goes. All three clicks snap (see **Snaps** below), so you can line a dimension up with another feature.
    - **Diameter (D), Radius (R):** click a circle or round hole, then click where the label goes. A click outside the circle gives a leader with the text beside it. A click inside puts the dimension across the circle. The label position snaps too.
    - **Angle (G):** click two straight lines, then click where the arc goes. The side you click on picks which of the four angles is measured (for example 45° or its supplement, 135°). For an angle through three points, start with a click away from any straight line: the vertex, then a point on each side (all three snap), then the arc.
    - **Leader (L):** click where the arrow points, then where the text goes, and type the note. **Shift+Enter** starts a new line; **Enter** finishes.
-   - **Overall size (O):** click a part. Its width and height are added, offset from the part by **Overall offset**.
+   - **Overall size (O):** click a part. Its width and height are added, offset from the part by **Overall offset**. Changing that field moves them, until you drag their line to a place of your own.
    - Scroll to zoom and drag to pan. **Esc** cancels the current pick (press it again to go back to Select), **Ctrl+Z** undoes, **Ctrl+Y** redoes and **F** fits the view.
 3. **Change a dimension in Select mode (S, or Esc).** Hover over a dimension and click it. Handles appear, with a small **Edit text / Delete** toolbar beside it:
    - Drag a handle to move it: the end points (they snap), the dimension line or arc, or the text. Text moved past the end of a dimension line takes the line with it.
    - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line.
    - **Delete** removes it (Ctrl+Z brings it back).
-4. **Hold Shift and click Send to LightBurn.** Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed.
-5. **Save PDF…** saves a drawing to print or send: the part, its dimensions and, if it's on, the title block, at the largest standard scale that fits the page. The line under the button shows the page and scale. Without a title block, the drawing goes inside a plain frame on the page size chosen in the Title block panel (A4 by default), turned whichever way gives the larger scale. In LightBurn, the file is saved through a Save dialog.
+4. **Hold Shift and click Send to LightBurn** (top right). Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed.
+5. **PDF** saves a drawing to print or send: the part, its dimensions and, if Sheet is on, the title block, at the largest standard scale that fits the page. Hover the button to see the page and scale. Without the sheet, the drawing goes inside a plain frame on the paper size chosen in the Sheet panel (A4 by default), turned whichever way gives the larger scale. In LightBurn, the file is saved through a Save dialog.
 
 ### Snaps
 
@@ -44,12 +49,12 @@ The nearest snap within 10 screen pixels wins. Arcs are recognised in Bezier seg
 
 The dimensions use the coordinates in the saved file. If you move the part after saving, save again and reopen it here.
 
-### Title block
+### Sheet (frame and title block)
 
-Open **Title block** under Style and tick **Use a title block**. Everything in it stays hidden and switched off until you do. The page then shows a drawing frame at the page size you choose, with a title block in it, placed around the part at the largest standard scale that fits (10:1 … 1:1 … 1:100). The scale is written in the block.
+Click **Sheet** at the top. It turns the sheet on and opens the Sheet panel beside the drawing; click Sheet again (or ✕) to close the panel, and use the panel's switch to turn the sheet off. The Sheet button is lit while the sheet is on. The page then shows a drawing frame at the page size you choose, with a title block in it, placed around the part at the largest standard scale that fits (10:1 … 1:1 … 1:100). The scale is written in the block.
 
-- **Template:** Classic (bottom right), Strip (full width along the bottom) or Simple (small).
-- **Page:** A4, A3 or Letter, landscape or portrait.
+- **Template:** Classic (bottom right), Strip (full width along the bottom) or Simple (small), each shown as a small picture.
+- **Paper:** A4, A3 or Letter, landscape or portrait.
 - **Fields:** part name, material, thickness, quantity, scale, units, drawn by, date, revision, tolerance, file name, company, logo and notes. Untick a field to leave it out; the rest of its row closes up.
 - **Filled in from the project:**
   - Part name and file name come from the file's name.
@@ -57,7 +62,7 @@ Open **Title block** under Style and tick **Use a title block**. Everything in i
   - Material and thickness come from the layers assigned from the **Material Library**. The default is the cut layer that runs last. The drop-down lists every linked layer, and you can type over the name.
   - If no layer gives a thickness, the project's material height is used, when it's set.
   - These fields are marked "from file". You can change any of them.
-- **Remembered for next time:** the template, page, the fields you left out, company, logo, drawn by, units and tolerance.
+- **Remembered for next time:** whether the sheet is on, the template, paper, the fields you left out, company, logo, drawn by, units and tolerance.
 - **Also send it to LightBurn** adds the frame and title block to the file, as one more group on the dimensions' layer. The part keeps its true size, so at 1:2 the frame is twice the paper size. The frame may reach past the edge of your bed; it's on a tool layer, so it isn't cut.
 - The logo shows on the page only. LightBurn only accepts images on C layers, and the frame is on a tool layer, so the logo isn't sent.
 
@@ -77,7 +82,8 @@ Open **Title block** under Style and tick **Use a title block**. Everything in i
 | `tool.js` | Turns the list of dimensions (the hidden `dims` field) into the `.lbrn2` file (`makeFile`), and gives each dimension's handles (`grips`, `moveGrip`). |
 | `print.js` | The PDF sheet: places the part, the dimensions, the frame, the title block and the logo on the page at the sheet's scale. |
 | `pdf.js` | A small vector PDF writer (one page; lines, Beziers, Helvetica text, JPEG images; no dependencies). |
-| `icons.js` | The toolbar, snap and button pictures (line drawings on a 32 × 32 grid). |
+| `icons.js` | The toolbar, snap, style and button pictures (line drawings on a 32 × 32 grid). |
+| `help.js`, `help.html` | The step-by-step help: picture cards shown in the Help window and on a page of their own. |
 | `titleblock.js` | The drawing sheet: page sizes, title block templates and fields, the scale, and the layout used by the page and the file. |
 | `sample-part.js` | The example part shown at start. |
 | `lib/` | The library that writes and checks `.lbrn2` files. |

@@ -8,39 +8,75 @@
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   html, body { height: 100%; margin: 0; }
-  body { font: 14px system-ui, sans-serif; display: grid; grid-template-columns: 1fr 270px; grid-template-rows: auto 1fr auto; height: 100vh; }
-  header { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-bottom: 1px solid #ccc; background: #fafafa; }
+  body { font: 14px system-ui, sans-serif; color: #1f2933; display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+  header { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-bottom: 1px solid #ccc; background: #fafafa; }
   header .bar { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
-  header #tools { padding-top: 4px; border-top: 1px solid #e4e8ee; }
+  header .bar + .bar { padding-top: 4px; border-top: 1px solid #e4e8ee; }
   header .sep { width: 1px; height: 52px; background: #d8dde3; margin: 0 6px; }
+  header .grow { flex: 1; }
   .tool { width: 62px; height: 62px; padding: 5px 2px 4px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: #1f2933;
     display: inline-flex; flex-direction: column; align-items: center; justify-content: space-between; cursor: pointer; }
   .tool:hover { background: #e9edf2; }
   .tool .lb { font-size: 11px; font-weight: 500; line-height: 1.1; white-space: nowrap; }
   .tool.page { width: auto; min-width: 62px; margin-left: 10px; }
   .tool.page select { font: 500 11px system-ui, sans-serif; border: 0; background: transparent; max-width: 110px; padding: 0; cursor: pointer; }
+  .tool.toggle[aria-pressed=true] { background: #eaf2fd; border-color: #1a6be0; }
   #fileName { margin-left: 8px; }
   button { font: inherit; padding: 5px 10px; border: 1px solid #aaa; border-radius: 4px; background: #fff; cursor: pointer; }
   button.mode[aria-pressed=true], button.mode[aria-pressed=true]:hover { background: #1a6be0; color: #fff; border-color: #1a6be0; }
-  .withicon { display: flex; align-items: center; justify-content: center; gap: 10px; }
-  #canvasWrap { position: relative; overflow: hidden; background: #fff; }
+  #send { height: 62px; margin: 0 6px; padding: 0 16px 0 12px; border: 1px solid #1a6be0; border-radius: 10px; background: #1a6be0; color: #fff;
+    display: inline-flex; align-items: center; gap: 10px; text-align: left; }
+  #send:hover { background: #155bc0; }
+  #send .txt { display: flex; flex-direction: column; gap: 2px; }
+  #sendLabel { font-weight: 600; font-size: 14px; white-space: nowrap; }
+  #sendHint { font-size: 11.5px; opacity: .9; white-space: nowrap; }
+  form#options { gap: 4px 14px; padding-left: 4px; padding-bottom: 2px; }
+  .fld { display: inline-flex; align-items: center; gap: 4px; height: 34px; }
+  .fld input, .fld select { font: inherit; font-size: 13px; height: 28px; padding: 0 4px; border: 1px solid #c9d1da; border-radius: 5px; background: #fff; }
+  .fld input[type=number] { width: 54px; }
+  .fld input#font { width: 140px; }
+  .unit { color: #7b8794; font-size: 12px; }
+  main { display: flex; min-height: 0; }
+  #canvasWrap { flex: 1; position: relative; overflow: hidden; background: #fff; }
   #canvas { width: 100%; height: 100%; display: block; cursor: crosshair; user-select: none; }
   #drop { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(26,107,224,.12); border: 3px dashed #1a6be0; font-size: 20px; pointer-events: none; }
   #drop.on { display: flex; }
-  aside { border-left: 1px solid #ccc; padding: 10px; overflow: auto; background: #fafafa; }
-  form { display: grid; grid-template-columns: 1fr 90px; gap: 6px 8px; align-items: center; }
-  form input, form select { width: 100%; font: inherit; }
-  form h3, form .full { grid-column: 1 / -1; margin: 8px 0 0; }
-  #pdf { width: 100%; padding: 6px; margin-top: 6px; font-weight: 600; }
-  #pdfHint { margin-top: 2px; }
-  #send { width: 100%; padding: 8px; font-weight: 600; background: #1a6be0; color: #fff; border-color: #1a6be0; }
   #seltools { position: absolute; display: flex; gap: 4px; padding: 3px; background: #fff; border: 1px solid #bbb; border-radius: 5px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
   #seltools button { padding: 2px 8px; font-size: 13px; }
   #seltools button.danger { color: #b00; }
   #editor { position: absolute; width: 280px; padding: 6px; background: #fff; border: 1px solid #1a6be0; border-radius: 5px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
   #editor textarea { width: 100%; font: 14px Arial, sans-serif; resize: vertical; }
   #editor p { margin: 4px 0 0; }
-  footer { grid-column: 1 / -1; padding: 4px 10px 6px; border-top: 1px solid #ccc; background: #fafafa; min-height: 2em; }
+  #sheetPanel { width: 340px; flex: none; overflow: auto; border-left: 1px solid #ccc; background: #fff; box-shadow: -6px 0 18px rgba(31,41,51,.08); padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .panelHead { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
+  .panelHead .grow { flex: 1; }
+  .switch { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; font-size: 13px; cursor: pointer; }
+  .switch input { appearance: none; width: 36px; height: 20px; border-radius: 10px; background: #c9d1da; position: relative; margin: 0; cursor: pointer; transition: background .15s; }
+  .switch input::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 8px; background: #fff; transition: left .15s; }
+  .switch input:checked { background: #1a6be0; }
+  .switch input:checked::after { left: 18px; }
+  .iconBtn { width: 32px; height: 32px; padding: 0; border: 0; background: transparent; color: #52606d; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; }
+  .iconBtn:hover { background: #e9edf2; }
+  #tbSet { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  #tbSet[disabled] { opacity: .45; }
+  .choices { display: flex; gap: 8px; }
+  .choice { flex: 1; padding: 6px 4px 4px; border: 2px solid #d3d9e0; border-radius: 8px; background: #fff; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11.5px; }
+  .choice[aria-pressed=true], .pill[aria-pressed=true] { border-color: #1a6be0; background: #eaf2fd; }
+  .sizes { display: flex; gap: 6px; align-items: center; }
+  .pill { height: 32px; padding: 0 10px; border: 2px solid #d3d9e0; border-radius: 6px; background: #fff; font-size: 12.5px; font-weight: 600; }
+  .pill.orient { width: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+  .pill.orient span { border: 1.5px solid #1f2933; }
+  #tbSendRow { font-size: 13px; }
+  .hint { color: #555; font-size: 12.5px; margin: 0; }
+  .tbrow { display: grid; grid-template-columns: 18px 82px 1fr; align-items: center; gap: 2px 4px; }
+  .tbrow > label { font-size: 12.5px; }
+  .tbrow.off > label, .tbrow.off > :last-child { opacity: .45; }
+  .tbrow .stack { display: grid; gap: 3px; }
+  .tbrow input:not([type=checkbox]), .tbrow select, .tbrow textarea { width: 100%; font: inherit; font-size: 12.5px; }
+  .tbrow button { padding: 2px 8px; font-size: 12.5px; }
+  #tbFields { display: grid; gap: 5px; }
+  .fromfile { display: block; font-size: 10.5px; color: #1a6be0; }
+  footer { padding: 4px 10px 6px; border-top: 1px solid #ccc; background: #fafafa; min-height: 2em; }
   #snapbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 6px; margin-bottom: 4px; border-bottom: 1px solid #e4e4e4; }
   .snap { height: 38px; padding: 0 11px 0 6px; border-radius: 19px; border: 2px solid #d3d9e0; background: #fff; color: #52606d;
     display: inline-flex; align-items: center; gap: 5px; font: 500 13px system-ui, sans-serif; cursor: pointer; user-select: none; }
@@ -49,22 +85,12 @@
   .snap.disable { margin-left: 10px; }
   .snap.disable[aria-pressed=true] { background: #fdeeee; border-color: #d63031; }
   #snapbar.off .snap:not(.disable) { opacity: .45; }
-  .hint { color: #555; font-size: 12.5px; }
   #status.error { color: #b00; }
-  details#tbPanel { margin-top: 10px; border-top: 1px solid #ddd; padding-top: 6px; }
-  details#tbPanel summary { font-weight: 600; cursor: pointer; padding: 4px 0; display: flex; align-items: center; gap: 8px; }
-  details#tbPanel summary::before { content: "▸"; color: #555; }
-  details#tbPanel[open] summary::before { content: "▾"; }
-  #tbSet { border: 0; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
-  #tbSet[disabled] { opacity: .45; }
-  #tbSet .line { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 6px; }
-  #tbSet select, #tbSet input:not([type=checkbox]), #tbSet textarea { width: 100%; font: inherit; }
-  .tbrow { display: grid; grid-template-columns: 18px 82px 1fr; align-items: center; gap: 2px 4px; }
-  .tbrow > label { font-size: 12.5px; }
-  .tbrow.off > label, .tbrow.off > :last-child { opacity: .45; }
-  .tbrow .stack { display: grid; gap: 3px; }
-  .tbrow button { padding: 2px 8px; font-size: 12.5px; }
-  .fromfile { display: block; font-size: 10.5px; color: #1a6be0; }
+  dialog#help { width: min(1100px, 94vw); max-height: 90vh; border: 0; border-radius: 14px; padding: 18px 22px 22px; box-shadow: 0 20px 60px rgba(0,0,0,.25); background: #fafafa; color: #1f2933; }
+  dialog#help::backdrop { background: rgba(31,41,51,.45); }
+  dialog#help h2 { margin: 0; font-size: 20px; }
+  dialog#help a { color: #1a6be0; font-size: 13px; }
+  dialog#help .panelHead { margin-bottom: 14px; }
 </style>
 
 <header>
@@ -74,6 +100,11 @@
     <input id="file" type="file" accept=".lbrn2,.mage" hidden>
     <label id="pageWrap" class="tool page" data-icon="page" hidden title="This project has pages: choose the one to dimension"><select id="page" aria-label="Page"></select></label>
     <span id="fileName" class="hint"></span>
+    <span class="grow"></span>
+    <button id="sheetBtn" class="tool toggle" data-icon="sheet" type="button" aria-pressed="false" aria-controls="sheetPanel" aria-expanded="false" title="Sheet: a frame and title block for the PDF (and LightBurn, if you choose)"><span class="lb">Sheet</span></button>
+    <button id="pdf" class="tool" data-icon="pdf" type="button" title="Save a PDF of the part and its dimensions at scale"><span class="lb">PDF</span></button>
+    <button id="send" data-icon="send" type="button" title="Hold Shift while you click Send, and keep holding it for a moment: the dimensions then land exactly on your drawing instead of in the middle of the bed."><span class="txt"><span id="sendLabel">Send to LightBurn</span><span id="sendHint">Hold Shift ⇧ and click</span></span></button>
+    <button id="helpBtn" class="tool" data-icon="help" type="button" title="How to use (step by step)"><span class="lb">Help</span></button>
   </div>
   <div class="bar" id="tools">
     <button class="tool mode" data-mode="s" data-icon="s" type="button" title="Select a dimension to move, edit or delete it (S)"><span class="lb">Select</span></button>
@@ -91,69 +122,68 @@
     <button id="clear" class="tool" data-icon="clear" type="button" title="Remove all dimensions"><span class="lb">Clear</span></button>
     <button id="fit" class="tool" data-icon="fit" type="button" title="Fit the drawing to the window (F)"><span class="lb">Fit</span></button>
   </div>
-</header>
-
-<div id="canvasWrap">
-  <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
-  <div id="seltools" hidden>
-    <button id="selEdit" type="button" title="Change the text (Enter, or double-click the dimension)">Edit text</button>
-    <button id="selDelete" class="danger" type="button" title="Remove this dimension (Delete)">Delete</button>
-  </div>
-  <div id="editor" hidden>
-    <textarea id="editText" rows="2" spellcheck="false"></textarea>
-    <p id="editHint" class="hint"></p>
-  </div>
-  <div id="drop">Drop a .lbrn2 or .mage project here</div>
-</div>
-
-<aside>
-  <form id="options" autocomplete="off">
-    <h3 id="sendTitle">Send to LightBurn</h3>
-    <p class="full hint" id="sendHint">Hold <b>Shift</b> while you click Send, and keep holding it for a moment: the dimensions then land exactly on your drawing instead of in the middle of the bed.</p>
-    <button id="send" class="full withicon" data-icon="send" type="button"><span id="sendLabel">Send to LightBurn</span></button>
-    <button id="pdf" class="full withicon" data-icon="pdf" type="button"><span>Save PDF…</span></button>
-    <p class="full hint" id="pdfHint"></p>
-
-    <h3>Style</h3>
-    <label for="layer">Layer</label><select id="layer" name="layer"></select>
-    <label for="textSize">Text size (mm)</label><input id="textSize" name="textSize" type="number" min="0.5" step="any">
-    <label for="decimals">Decimals</label><input id="decimals" name="decimals" type="number" min="0" max="4" step="1">
-    <label for="font">Font</label><input id="font" name="font">
-    <label for="arrow">Arrow length (mm)</label><input id="arrow" name="arrow" type="number" min="0" step="any">
-    <label for="gap">Gap to part (mm)</label><input id="gap" name="gap" type="number" min="0" step="any">
-    <label for="extend">Line overshoot (mm)</label><input id="extend" name="extend" type="number" min="0" step="any">
-    <label for="offset">Overall offset (mm)</label><input id="offset" name="offset" type="number" min="0" step="any">
+  <form id="options" class="bar" autocomplete="off" aria-label="Dimension style">
+    <label class="fld" data-icon="layer" title="Layer the dimensions go on"><select id="layer" name="layer" aria-label="Layer"></select></label>
+    <label class="fld" data-icon="font" title="Font"><input id="font" name="font" aria-label="Font"></label>
+    <span class="sep" style="height: 26px"></span>
+    <label class="fld" data-icon="textSize" title="Text size (mm)"><input id="textSize" name="textSize" type="number" min="0.5" step="any" aria-label="Text size (mm)"></label>
+    <label class="fld" data-icon="decimals" title="Decimal places"><input id="decimals" name="decimals" type="number" min="0" max="4" step="1" aria-label="Decimal places"></label>
+    <label class="fld" data-icon="arrow" title="Arrow length (mm)"><input id="arrow" name="arrow" type="number" min="0" step="any" aria-label="Arrow length (mm)"></label>
+    <label class="fld" data-icon="gap" title="Gap between the part and the extension lines (mm)"><input id="gap" name="gap" type="number" min="0" step="any" aria-label="Gap to part (mm)"></label>
+    <label class="fld" data-icon="extend" title="How far extension lines go past the dimension line (mm)"><input id="extend" name="extend" type="number" min="0" step="any" aria-label="Line overshoot (mm)"></label>
+    <label class="fld" data-icon="offset" title="Distance of Overall size dimensions from the part (mm). A dimension line you drag keeps its place."><input id="offset" name="offset" type="number" min="0" step="any" aria-label="Overall offset (mm)"></label>
+    <span class="unit">mm</span>
     <textarea id="dims" name="dims" hidden></textarea>
     <textarea id="tb" name="tb" hidden></textarea>
   </form>
-  <details id="tbPanel">
-    <summary data-icon="titleblock">Title block</summary>
-    <label><input type="checkbox" id="tbOn"> Use a title block</label>
+</header>
+
+<main>
+  <div id="canvasWrap">
+    <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="seltools" hidden>
+      <button id="selEdit" type="button" title="Change the text (Enter, or double-click the dimension)">Edit text</button>
+      <button id="selDelete" class="danger" type="button" title="Remove this dimension (Delete)">Delete</button>
+    </div>
+    <div id="editor" hidden>
+      <textarea id="editText" rows="2" spellcheck="false"></textarea>
+      <p id="editHint" class="hint"></p>
+    </div>
+    <div id="drop">Drop a .lbrn2 or .mage project here</div>
+  </div>
+
+  <aside id="sheetPanel" hidden aria-label="Sheet">
+    <div class="panelHead"><span data-icon="sheet"></span>Sheet<span class="grow"></span>
+      <label class="switch" title="Show the frame and title block"><input type="checkbox" id="tbOn"><span id="tbOnLabel">Off</span></label>
+      <button id="sheetClose" class="iconBtn" data-icon="close" type="button" title="Close"></button>
+    </div>
     <fieldset id="tbSet" disabled>
-      <div class="line"><label for="tbTemplate">Template</label><select id="tbTemplate"></select></div>
-      <div class="line"><label for="tbPage">Page</label><select id="tbPage"></select></div>
-      <label title="Adds the frame and title block to the file, as one more group on the dimensions' layer"><input type="checkbox" id="tbSend"> Also send it to <span class="appName">LightBurn</span></label>
+      <div class="choices" id="tbTemplates" role="group" aria-label="Template"></div>
+      <div class="sizes" role="group" aria-label="Paper">
+        <span id="tbSizes" class="sizes"></span><span class="grow" style="flex: 1"></span>
+        <button type="button" class="pill orient" data-orient="L" title="Landscape"><span style="width: 20px; height: 14px"></span></button>
+        <button type="button" class="pill orient" data-orient="P" title="Portrait"><span style="width: 14px; height: 20px"></span></button>
+      </div>
       <p class="hint" id="tbScale"></p>
-      <p class="hint">Untick a field to leave it out of the title block. Your template, company, logo, name, units and tolerance are remembered; the rest comes from each project.</p>
+      <label id="tbSendRow" title="Adds the frame and title block to the file, as one more group on the dimensions' layer"><input type="checkbox" id="tbSend"> Also send it to <span class="appName">LightBurn</span></label>
+      <p class="hint">Untick a field to leave it out. Your template, company, logo, name, units and tolerance are remembered; the rest comes from each project.</p>
       <div id="tbFields"></div>
     </fieldset>
-  </details>
-  <h3>How to use</h3>
-  <ol class="hint">
-    <li>In LightBurn (or MillMage), save your project, then drop the .lbrn2 (or .mage) file here (or use Open project). A project with pages opens on the page that was showing; pick another from <b>Page</b> at the top. To keep dimensions off your part&#8217;s page, duplicate the page in LightBurn first and dimension the copy.</li>
-    <li>Choose a dimension type. Click two points, then click where the dimension line goes. Angle: click two lines (or three points), then where the arc goes. Diameter and Radius: click a circle, then where the label goes. Leader: click where the arrow points, then where the text goes, and type. Overall size: click a part.</li>
-    <li>Select (S or Esc): click a dimension, then drag its handles to move its end points, its line or its text. Double-click or Enter changes the text; Delete removes it.</li>
-    <li>Points snap to the drawing: choose what with the snap bar at the bottom (End, Mid, Cen, Quad, …). The red square and its label show the snap. Hold Alt to click without snapping.</li>
-    <li>Scroll to zoom, drag to pan. Esc cancels, Ctrl+Z undoes, Ctrl+Y redoes.</li>
-    <li>Hold Shift and click Send.</li>
-    <li>Save PDF saves the part, its dimensions and the title block (if on) at scale, to print or send.</li>
-  </ol>
-  <p class="hint">The dimensions use your drawing's coordinates. If you move the part after saving, save again and reopen it here.</p>
-</aside>
+  </aside>
+</main>
 
 <footer>
   <div id="snapbar" title="Object snaps: what clicked points snap to. Hold Alt to suspend them."></div>
   <span id="status">Loading…</span>
 </footer>
+
+<dialog id="help" aria-labelledby="helpTitle">
+  <div class="panelHead"><span data-icon="help"></span><h2 id="helpTitle">How to use Dimension it</h2><span class="grow"></span>
+    <a href="help.html" target="_blank" rel="noopener">Open in its own window ↗</a>
+    <button id="helpClose" class="iconBtn" data-icon="close" type="button" title="Close (Esc)"></button>
+  </div>
+  <div class="steps" id="helpSteps"></div>
+  <p class="hint" style="margin-top: 14px">The dimensions use your drawing's coordinates. If you move the part after saving, save again and reopen it here.</p>
+</dialog>
 <script type="module" src="app.js"></script>
 </html>

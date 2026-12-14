@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dimension it: how to use</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 14px system-ui, sans-serif; color: #1f2933; background: #fafafa; margin: 0; padding: 20px 24px 32px; }
+  main { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: #52606d; margin: 0 0 18px; }
+  a { color: #1a6be0; }
+</style>
+<main>
+  <h1>Dimension it: how to use</h1>
+  <p class="lead">Add dimensions to a LightBurn or MillMage drawing and send them back. <a href="./">Open Dimension it</a></p>
+  <div class="steps" id="steps"></div>
+</main>
+<script type="module">
+  import { renderSteps, STEP_CSS } from "./help.js";
+  document.head.append(Object.assign(document.createElement("style"), { textContent: STEP_CSS }));
+  renderSteps(document.getElementById("steps"));
+</script>
+</html>

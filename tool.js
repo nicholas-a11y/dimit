@@ -19,6 +19,8 @@
 //   txt  the text instead of the measurement; "<>" in it stands for the measurement. Line breaks
 //        make several lines.
 //   to   [dx, dy]: the text moved by this much from its usual place (h, v, a, g)
+//   edge the part's edge (y for h, x for v), from Overall size: the dimension line then follows the
+//        offset option, at edge - offset. Dragging the line takes it off.
 //
 // options.tb (JSON, see titleblock.js): the title block. With on and send, the frame and title
 // block are added as one more group, on the same layer, placed around the part (tb.box) and the
@@ -33,8 +35,8 @@ export const FILE_NAME = "dimensions.lbrn2";
 
 // An example: a few dimensions of the sample part in sample-part.js (the page starts with both).
 export const SAMPLE_DIMS = [
-  { type: "h", p1: [60, 75], p2: [140, 75], at: [100, 67] },
-  { type: "v", p1: [60, 75], p2: [60, 125], at: [52, 100] },
+  { type: "h", p1: [60, 75], p2: [140, 75], at: [100, 67], edge: 75 },
+  { type: "v", p1: [60, 75], p2: [60, 125], at: [52, 100], edge: 60 },
   { type: "d", c: [75, 110], r: 4, at: [62, 134] },
   { type: "r", c: [125, 90], r: 6, at: [150, 70] },
   { type: "a", p1: [95, 95], p2: [115, 115], at: [96, 123] },
@@ -50,7 +52,7 @@ export const DEFAULTS = {
   arrow: 2.5,       // arrowhead length, mm
   gap: 2,           // gap between the part and an extension line, mm
   extend: 1.5,      // how far extension lines run past the dimension line, mm
-  offset: 8,        // distance of "overall size" dimensions from the part, mm (used by the page)
+  offset: 8,        // distance of "overall size" dimensions from the part edge, mm
   dims: JSON.stringify(SAMPLE_DIMS),
   tb: JSON.stringify(TB_DEFAULTS),
 };
@@ -110,7 +112,12 @@ function check(o) {
     } else throw bad(`unknown type ${JSON.stringify(d?.type)}`);
     if (d.txt !== undefined && (typeof d.txt !== "string" || d.txt.length > 500)) throw bad("txt must be text (at most 500 characters)");
     if (d.to !== undefined && !isPoint(d.to)) throw bad("to must be a point [dx, dy]");
+    if (d.edge !== undefined && (!["h", "v"].includes(d.type) || !Number.isFinite(d.edge))) throw bad("edge must be a number, on a horizontal or vertical dimension");
   });
+  // Overall size dimensions sit at the offset from the part's edge.
+  const offset = n("offset", 0, 1000);
+  dims = dims.map((d) => d.edge === undefined ? d
+    : { ...d, at: d.type === "h" ? [d.at[0], d.edge - offset] : [d.edge - offset, d.at[1]] });
   const font = String(o.font ?? "").trim();
   if (!font) throw new Error("font can't be empty");
   return {
@@ -345,6 +352,7 @@ export function moveGrip(options, i, keys, p) {
       const [k, j] = key.split(".");
       d[k][Number(j)] = [...p];
     } else d[key] = [...p];
+    if (key === "at") delete d.edge; // placed by hand now: no longer follows the offset
   }
   return d;
 }

@@ -8,6 +8,7 @@ import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.
 import { samplePartFile } from "./sample-part.js";
 import { makePdf, printSheet } from "./print.js";
 import { icon } from "./icons.js";
+import { renderSteps, STEP_CSS } from "./help.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("options"), svg = $("canvas"), statusEl = $("status"), wrap = $("canvasWrap");
@@ -91,8 +92,9 @@ const activeKinds = () => (snapsActive() ? SNAP_KINDS.filter((k) => snapOn[k]) :
   }
   bar.classList.toggle("off", snapOn.disable);
 }
-// Pictures on the toolbar, the side panel's buttons and the title block heading.
-for (const e of document.querySelectorAll("[data-icon]")) e.prepend(icon(e.dataset.icon, e.classList.contains("tool") ? 32 : e.tagName === "SUMMARY" ? 20 : 26));
+// Pictures on the toolbars, the style fields and the panels.
+const ICON_SIZE = (e) => e.classList.contains("tool") ? 32 : e.classList.contains("fld") ? 22 : e.classList.contains("iconBtn") ? 20 : e.id === "send" ? 30 : 24;
+for (const e of document.querySelectorAll("[data-icon]")) e.prepend(icon(e.dataset.icon, ICON_SIZE(e)));
 
 // ---------- state ----------
 
@@ -479,11 +481,32 @@ for (const f of FIELDS) {
   row.classList.toggle("off", !show.checked);
   tbFields.append(row);
 }
-for (const [k, t] of Object.entries(TEMPLATES)) $("tbTemplate").append(new Option(t.name, k));
-for (const [k, p] of Object.entries(PAGES)) $("tbPage").append(new Option(p.name, k));
+// Templates as small pictures of the sheet; paper as a size and an orientation.
+const THUMB = { classic: "M30 31h33v14H30z", strip: "M1 35h62v10H1z", simple: "M43 36h20v9H43z" };
+for (const [k, t] of Object.entries(TEMPLATES)) {
+  const b = Object.assign(document.createElement("button"), { type: "button", className: "choice", title: t.name });
+  b.dataset.template = k;
+  b.innerHTML = `<svg width="64" height="46" viewBox="0 0 64 46" aria-hidden="true"><rect x="1" y="1" width="62" height="44" fill="#fff" stroke="#888"/><path d="${THUMB[k] ?? ""}" fill="#c9d1da" stroke="#888"/><rect x="20" y="9" width="18" height="12" fill="none" stroke="#1f2933"/></svg>`;
+  b.append(t.name.replace(/ \(.*\)$/, ""));
+  b.addEventListener("click", () => { tb.template = k; fillTbPanel(); tbChanged(); });
+  $("tbTemplates").append(b);
+}
+const paperSize = (p) => p.slice(0, -1), paperOrient = (p) => p.slice(-1);
+for (const size of [...new Set(Object.keys(PAGES).map(paperSize))]) {
+  const b = Object.assign(document.createElement("button"), { type: "button", className: "pill", textContent: size, title: PAGES[size + "L"].name.replace(/ landscape$/, "") });
+  b.dataset.size = size;
+  b.addEventListener("click", () => setPaper(size + paperOrient(tb.page)));
+  $("tbSizes").append(b);
+}
+for (const b of document.querySelectorAll(".pill.orient")) b.addEventListener("click", () => setPaper(paperSize(tb.page) + b.dataset.orient));
+function setPaper(p) { if (!PAGES[p]) return; tb.page = p; fillTbPanel(); tbChanged(); fit(); }
 function fillTbPanel() {
   $("tbOn").checked = tb.on; $("tbSend").checked = tb.send;
-  $("tbTemplate").value = tb.template; $("tbPage").value = tb.page;
+  $("tbOnLabel").textContent = tb.on ? "On" : "Off";
+  $("sheetBtn").setAttribute("aria-pressed", tb.on);
+  for (const b of $("tbTemplates").children) b.setAttribute("aria-pressed", b.dataset.template === tb.template);
+  for (const b of $("tbSizes").children) b.setAttribute("aria-pressed", b.dataset.size === paperSize(tb.page));
+  for (const b of document.querySelectorAll(".pill.orient")) b.setAttribute("aria-pressed", b.dataset.orient === paperOrient(tb.page));
   $("tbSet").disabled = !tb.on;
   for (const f of FIELDS) {
     const c = control[f.key];
@@ -497,14 +520,24 @@ function fillTbPanel() {
   pick.disabled = !materials.length;
 }
 function tbChanged() { syncTb(); renderDims(); renderOverlay(); }
-$("tbOn").addEventListener("change", () => {
-  tb.on = $("tbOn").checked; $("tbSet").disabled = !tb.on;
+function setSheet(on) {
+  tb.on = on; fillTbPanel();
   tbChanged();
   if (tb.on) fit();
+}
+$("tbOn").addEventListener("change", () => setSheet($("tbOn").checked));
+// One button: it opens the Sheet panel and turns the sheet on; the panel's switch turns it off.
+function showSheetPanel(open) {
+  $("sheetPanel").hidden = !open;
+  $("sheetBtn").setAttribute("aria-expanded", open);
+}
+$("sheetBtn").addEventListener("click", () => {
+  if (!$("sheetPanel").hidden) return showSheetPanel(false);
+  showSheetPanel(true);
+  if (!tb.on) setSheet(true);
 });
+$("sheetClose").addEventListener("click", () => showSheetPanel(false));
 $("tbSend").addEventListener("change", () => { tb.send = $("tbSend").checked; tbChanged(); });
-$("tbTemplate").addEventListener("change", () => { tb.template = $("tbTemplate").value; tbChanged(); });
-$("tbPage").addEventListener("change", () => { tb.page = $("tbPage").value; tbChanged(); fit(); });
 
 // Fill the per-drawing fields from a project: file name, notes, material and thickness.
 function tbFromProject(d, name) {
@@ -623,11 +656,12 @@ function click(p) {
   } else if (mode === "o") {
     const it = drawing && nearestItem(drawing, p, tol());
     if (!it) return setStatus("No part there. Click on a shape's outline.", true);
+    // edge: the line follows the Overall offset field until it's dragged
     const off = Number(form.elements.offset.value) || 0;
     const [x0, y0, x1, y1] = it.box;
     commit([...dims,
-      { type: "h", p1: [x0, y0], p2: [x1, y0], at: [(x0 + x1) / 2, y0 - off] },
-      { type: "v", p1: [x0, y0], p2: [x0, y1], at: [x0 - off, (y0 + y1) / 2] }]);
+      { type: "h", p1: [x0, y0], p2: [x1, y0], at: [(x0 + x1) / 2, y0 - off], edge: y0 },
+      { type: "v", p1: [x0, y0], p2: [x0, y1], at: [x0 - off, (y0 + y1) / 2], edge: x0 }]);
   }
   prompt(); refreshSnap();
 }
@@ -736,7 +770,7 @@ for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => 
 });
 window.addEventListener("blur", () => { if (altHeld) { altHeld = false; refreshSnap(); } });
 document.addEventListener("keydown", (e) => {
-  if (e.target.closest?.("input, select, textarea")) return;
+  if (e.target.closest?.("input, select, textarea") || $("help").open) return;
   const key = e.key.toLowerCase();
   if (e.key === "Escape") {
     if (picks.length) { picks = []; prompt(); refreshSnap(); }
@@ -826,12 +860,12 @@ function handOff(name, text) {
 const appName = () => (loaded && drawing?.app) || "LightBurn";
 function showAppName() {
   const app = appName();
-  $("sendTitle").textContent = `Send to ${app}`;
   for (const e of document.querySelectorAll(".appName")) e.textContent = app;
   if (inLightBurn) $("sendLabel").textContent = `Send to ${app}`;
   else {
     $("sendLabel").textContent = "Download .lbrn2";
-    $("sendHint").innerHTML = `Import the file in ${app} with <b>Shift</b> held, so the dimensions keep their position.`;
+    $("sendHint").textContent = `Import it in ${app} with Shift ⇧`;
+    $("send").title = `Import the file in ${app} with Shift held, so the dimensions keep their position.`;
   }
 }
 showAppName();
@@ -850,10 +884,11 @@ $("send").addEventListener("click", (e) => {
 
 function pdfHint(dimShapes) {
   const box = union(drawing?.box ?? null, boxOfShapes(dimShapes));
-  if (!box) { $("pdfHint").textContent = ""; return; }
+  const pdfTip = "Save a PDF of the part and its dimensions at scale";
+  if (!box) { $("pdf").title = pdfTip; return; }
   let sh;
-  try { sh = printSheet({ ...TB_DEFAULTS, ...tb }, box); } catch { $("pdfHint").textContent = ""; return; }
-  $("pdfHint").textContent = `${PAGES[sh.tb.page].name}, ${scaleLabel(sh.layout.scale)}, ${tb.on ? "with the title block" : "no title block"}.`;
+  try { sh = printSheet({ ...TB_DEFAULTS, ...tb }, box); } catch { $("pdf").title = pdfTip; return; }
+  $("pdf").title = `${pdfTip}: ${PAGES[sh.tb.page].name}, ${scaleLabel(sh.layout.scale)}, ${tb.on ? "with the sheet's title block" : "no title block (turn on Sheet for one)"}.`;
 }
 
 // The logo as a JPEG (white behind transparency), at most 1200 px on its longer side.
@@ -933,3 +968,17 @@ $("exampleBtn").addEventListener("click", () => {
 });
 
 openExample();
+
+// ---------- help ----------
+// Step cards with pictures; help.html shows the same steps in a tab of their own.
+
+document.head.append(Object.assign(document.createElement("style"), { textContent: STEP_CSS }));
+$("helpBtn").addEventListener("click", () => {
+  if (!$("helpSteps").childElementCount) renderSteps($("helpSteps"));
+  $("help").showModal();
+});
+$("helpClose").addEventListener("click", () => $("help").close());
+$("help").addEventListener("click", (e) => { // a click on the backdrop, outside the window
+  const r = $("help").getBoundingClientRect();
+  if (e.target === $("help") && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) $("help").close();
+});
