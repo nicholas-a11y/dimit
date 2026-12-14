@@ -285,8 +285,20 @@ function picksPoint() {
   return false;
 }
 
+// Overall size of a part: its width and height (only the width for a horizontal line, only the
+// height for a vertical one). edge: the line follows the Overall offset field until it's dragged.
+function sizeDims(it) {
+  const off = (Number(form.elements.offset.value) || 0) * UNITS[units];
+  const [x0, y0, x1, y1] = it.box, out = [];
+  if (x1 - x0 > 1e-6) out.push({ type: "h", p1: [x0, y0], p2: [x1, y0], at: [(x0 + x1) / 2, y0 - off], edge: y0 });
+  if (y1 - y0 > 1e-6) out.push({ type: "v", p1: [x0, y0], p2: [x0, y1], at: [x0 - off, (y0 + y1) / 2], edge: x0 });
+  return out;
+}
+
+/** The dimension (or, for Size, dimensions) the next click would add, to show faded. */
 function pending() {
   if (!hover) return null;
+  if (mode === "o") { const it = drawing && nearestItem(drawing, hover, tol()); return it ? sizeDims(it) : null; }
   const at = aim();
   if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
   if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at };
@@ -308,9 +320,10 @@ function renderDims() {
   });
   $("layerSwatch").style.background = dimColour();
   const pend = editing?.leader ?? pending();
-  if (pend) {
-    const q = safeProject([pend]), g = el("g", { opacity: 0.55 }, gDims);
-    if (q) drawShape(q.shapes.at(-1), [1, 0, 0, 1, 0, 0], g, dimColour());
+  const pends = pend ? [].concat(pend) : [];
+  if (pends.length) {
+    const q = safeProject(pends), g = el("g", { opacity: 0.55 }, gDims);
+    if (q) for (const sh of q.shapes.slice(dims.length, dims.length + pends.length)) drawShape(sh, [1, 0, 0, 1, 0, 0], g, dimColour());
   }
 }
 
@@ -353,7 +366,8 @@ function renderOverlay() {
   }
   if (mode === "o" && hover && drawing) {
     const it = nearestItem(drawing, hover, tol());
-    if (it) el("rect", { x: it.box[0], y: it.box[1], width: it.box[2] - it.box[0], height: it.box[3] - it.box[1], fill: "rgba(224,123,0,.08)", stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
+    const m = 4 * k; // a margin, so a straight line's flat box still shows
+    if (it) el("rect", { x: it.box[0] - m, y: it.box[1] - m, width: it.box[2] - it.box[0] + 2 * m, height: it.box[3] - it.box[1] + 2 * m, fill: "rgba(224,123,0,.08)", stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
   }
   placeToolbar();
 }
@@ -728,13 +742,7 @@ function click(p) {
   } else if (mode === "o") {
     const it = drawing && nearestItem(drawing, p, tol());
     if (!it) return setStatus("No part there. Click on a shape's outline.", true);
-    // edge: the line follows the Overall offset field until it's dragged
-    const off = (Number(form.elements.offset.value) || 0) * UNITS[units];
-    const [x0, y0, x1, y1] = it.box;
-    // a straight horizontal or vertical part has no size the other way: only the one dimension
-    const add = [];
-    if (x1 - x0 > 1e-6) add.push({ type: "h", p1: [x0, y0], p2: [x1, y0], at: [(x0 + x1) / 2, y0 - off], edge: y0 });
-    if (y1 - y0 > 1e-6) add.push({ type: "v", p1: [x0, y0], p2: [x0, y1], at: [x0 - off, (y0 + y1) / 2], edge: x0 });
+    const add = sizeDims(it);
     if (!add.length) return setStatus("That part is a single point, so it has no size.", true);
     commit([...dims, ...add]);
   }
