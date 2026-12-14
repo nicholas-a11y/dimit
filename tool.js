@@ -288,7 +288,13 @@ function circular(o, d) {
   const w = dist > 1e-9 ? unit(toAt) : [1, 0];
   const edge = add(d.c, mulv(w, d.r)), str = label(d, o.decimals);
   const shapes = [];
-  if (dist > d.r + 1e-6) {
+  // A small circle has no room for arrows on it (a diameter's two would overlap): one arrow points
+  // in at the edge from outside instead.
+  const small = !roomInside(o, 2 * d.r);
+  if (dist > d.r + 1e-6 && small) {
+    const t = sideText(o, d.at, d.at[0] >= d.c[0] ? 1 : -1, str);
+    shapes.push(polyline({ layer: o.layer, points: [edge, d.at, t.shoulder] }), arrowhead(o, edge, mulv(w, -1)), t.shape);
+  } else if (dist > d.r + 1e-6) {
     // outside: a leader from the edge (diameter: from the far edge, through the centre) out to `at`,
     // then a short horizontal shoulder with the text beside it
     const from = d.type === "d" ? add(d.c, mulv(w, -d.r)) : d.c;
@@ -299,9 +305,11 @@ function circular(o, d) {
     shapes.push(t.shape);
   } else {
     // inside: across the circle (diameter) or from the centre (radius), text along the line
+    // (on a small circle the line runs on past the edges and the arrows point in from outside)
     const from = d.type === "d" ? add(d.c, mulv(w, -d.r)) : d.c;
-    shapes.push(line(o, from, edge), arrowhead(o, edge, w));
-    if (d.type === "d") shapes.push(arrowhead(o, from, mulv(w, -1)));
+    const out = small ? Math.max(2 * o.arrow, 1) : 0;
+    shapes.push(line(o, d.type === "d" ? add(from, mulv(w, -out)) : from, add(edge, mulv(w, out))), arrowhead(o, edge, small ? mulv(w, -1) : w));
+    if (d.type === "d") shapes.push(arrowhead(o, from, small ? w : mulv(w, -1)));
     shapes.push(label_(o, mulv(add(from, edge), 0.5), w, str, 0.3 * o.textSize + 0.5).shape);
   }
   return { shapes, grips: [{ key: "at", p: d.at, snap: true }] };
