@@ -86,6 +86,7 @@ Click **Title block** at the top. It turns the title block on and opens its pane
 | `print.js` | The PDF sheet: places the part, the dimensions, the frame, the title block and the logo on the page at the sheet's scale. |
 | `pdf.js` | A small vector PDF writer (one page; lines, Beziers, Helvetica text, JPEG images; no dependencies). |
 | `icons.js` | The toolbar, snap, style and button pictures (line drawings on a 32 × 32 grid). |
+| `favicon.svg`, `apple-touch-icon.png` | The page's icon: a part with a dimension above it, in the LightBurn tool layer's orange. |
 | `help.js`, `help.html` | The step-by-step help: picture cards shown in the Help window and on a page of their own. |
 | `titleblock.js` | The drawing sheet: page sizes, title block templates and fields, the scale, and the layout used by the page and the file. |
 | `sample-part.js` | The example part shown at start. |

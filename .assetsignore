@@ -14,3 +14,5 @@ lib/package.json
 !icons.js
 !help.js
 !help.html
+!favicon.svg
+!apple-touch-icon.png
