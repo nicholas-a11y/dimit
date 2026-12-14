@@ -2,7 +2,7 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union } from "./tool.js";
+import { DEFAULTS, LAYER_COLOURS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union } from "./tool.js";
 import { readDrawing, findSnap, SNAP_KINDS, nearestCircle, nearestItem, nearestLine, defaultMaterialLayer } from "./read.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
@@ -165,8 +165,9 @@ function toScreen(p) {
 
 // ---------- drawing ----------
 
-const PALETTE = ["#000", "#00f", "#d00", "#080", "#a80", "#f60", "#0aa", "#c0c"];
-const colour = (layer) => (layer >= 30 ? "#999" : PALETTE[layer % PALETTE.length]);
+// Shapes and dimensions show in their layer's colour, as in LightBurn.
+const colour = (layer) => LAYER_COLOURS[layer] ?? "#999";
+const dimColour = () => colour(Number(form.elements.layer.value));
 const segPath = (segs) => segs.map((s) => `M${s.a[0]} ${s.a[1]}` + (s.c0 ? `C${s.c0[0]} ${s.c0[1]} ${s.c1[0]} ${s.c1[1]} ${s.b[0]} ${s.b[1]}` : `L${s.b[0]} ${s.b[1]}`)).join("");
 
 function renderDrawing() {
@@ -246,10 +247,14 @@ function renderDims() {
   pdfHint(p.shapes.slice(0, dims.length));
   p.shapes.slice(0, dims.length).forEach((s, i) => {
     const g = el("g", { "data-i": i, class: "dim" }, gDims);
-    drawShape(s, [1, 0, 0, 1, 0, 0], g, i === sel ? "#d81b60" : "#1a6be0", i === hot || i === sel ? 2 : 1, mode === "s");
+    drawShape(s, [1, 0, 0, 1, 0, 0], g, i === sel ? "#d81b60" : dimColour(), i === hot || i === sel ? 2 : 1, mode === "s");
   });
+  $("layerSwatch").style.background = dimColour();
   const pend = editing?.leader ?? pending();
-  if (pend) { const q = safeProject([pend]); if (q) drawShape(q.shapes.at(-1), [1, 0, 0, 1, 0, 0], gDims, "#e07b00"); }
+  if (pend) {
+    const q = safeProject([pend]), g = el("g", { opacity: 0.55 }, gDims);
+    if (q) drawShape(q.shapes.at(-1), [1, 0, 0, 1, 0, 0], g, dimColour());
+  }
 }
 
 function renderOverlay() {

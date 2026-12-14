@@ -44,6 +44,14 @@ export const SAMPLE_DIMS = [
   { type: "l", p: [140, 118], at: [148, 128], txt: "Check and sand any rough edges" },
 ];
 
+// The colour LightBurn shows each layer in: C00-C29, then T1 and T2.
+export const LAYER_COLOURS = [
+  "#000000", "#0000FF", "#FF0000", "#00E000", "#D0D000", "#FF8000", "#00E0E0", "#FF00FF", "#B4B4B4", "#0000A0",
+  "#A00000", "#00A000", "#A0A000", "#C08000", "#00A0FF", "#A000A0", "#808080", "#7D87B9", "#BB7784", "#4A6FE3",
+  "#D33F6A", "#8CD78C", "#F0B98D", "#F6C4E1", "#FA9ED4", "#500A78", "#B45A00", "#004754", "#86FA88", "#FFDB66",
+  "#F36926", "#0C96D9",
+];
+
 export const DEFAULTS = {
   layer: 30,        // T1: never cut or engraved unless the user enables it
   textSize: 3,      // mm (font size, as LightBurn's H)
