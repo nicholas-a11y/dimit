@@ -719,9 +719,12 @@ function click(p) {
     // edge: the line follows the Overall offset field until it's dragged
     const off = (Number(form.elements.offset.value) || 0) * UNITS[units];
     const [x0, y0, x1, y1] = it.box;
-    commit([...dims,
-      { type: "h", p1: [x0, y0], p2: [x1, y0], at: [(x0 + x1) / 2, y0 - off], edge: y0 },
-      { type: "v", p1: [x0, y0], p2: [x0, y1], at: [x0 - off, (y0 + y1) / 2], edge: x0 }]);
+    // a straight horizontal or vertical part has no size the other way: only the one dimension
+    const add = [];
+    if (x1 - x0 > 1e-6) add.push({ type: "h", p1: [x0, y0], p2: [x1, y0], at: [(x0 + x1) / 2, y0 - off], edge: y0 });
+    if (y1 - y0 > 1e-6) add.push({ type: "v", p1: [x0, y0], p2: [x0, y1], at: [x0 - off, (y0 + y1) / 2], edge: x0 });
+    if (!add.length) return setStatus("That part is a single point, so it has no size.", true);
+    commit([...dims, ...add]);
   }
   prompt(); refreshSnap();
 }
