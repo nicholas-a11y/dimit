@@ -8,7 +8,7 @@ export const STEPS = [
   { title: "Pick a tool", icons: ["h", "v", "a", "g", "d", "r", "l", "o"],
     text: "Horizontal, vertical, aligned, angle, diameter, radius, note or overall size." },
   { title: "Click points", icons: [["end", 1], ["mid", 1], ["cen", 1]],
-    text: "Points snap to the drawing where the red mark shows. Hold Alt to click without snapping." },
+    text: "Points snap to the drawing where the red mark shows." },
   { title: "Place it", icons: ["a"],
     text: "Click two points, then where the dimension goes. For a circle, click it, then the label." },
   { title: "Change it", icons: ["s", "undo"],
