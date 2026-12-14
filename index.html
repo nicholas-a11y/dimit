@@ -33,7 +33,7 @@
   form#options { gap: 4px 10px; padding-left: 4px; padding-bottom: 2px; }
   .fld { display: inline-flex; align-items: center; gap: 4px; height: 34px; }
   .fld input, .fld select { font: inherit; font-size: 13px; height: 28px; padding: 0 4px; border: 1px solid #c9d1da; border-radius: 5px; background: #fff; }
-  .fld input[type=number] { width: 50px; }
+  .fld input[type=number] { width: 66px; }
   .fld input#font { width: 130px; }
   .fld select#arrowStyle { width: 116px; }
   .unit { color: #7b8794; font-size: 12px; }
@@ -125,17 +125,18 @@
     <button id="fit" class="tool" data-icon="fit" type="button" title="Fit the drawing to the window (F)"><span class="lb">Fit</span></button>
   </div>
   <form id="options" class="bar" autocomplete="off" aria-label="Dimension style">
+    <label class="fld" data-icon="units" title="Units of the measurements and of the lengths on this row (the drawing itself is unchanged)"><select id="units" name="units" aria-label="Units"><option value="mm">mm</option><option value="in">inches</option></select></label>
     <label class="fld" data-icon="layer" title="Layer the dimensions go on"><span id="layerSwatch" class="swatch"></span><select id="layer" name="layer" aria-label="Layer"></select></label>
     <label class="fld" data-icon="font" title="Font"><input id="font" name="font" aria-label="Font"></label>
     <span class="sep" style="height: 26px"></span>
-    <label class="fld" data-icon="textSize" title="Text size (mm)"><input id="textSize" name="textSize" type="number" min="0.5" step="any" aria-label="Text size (mm)"></label>
+    <label class="fld" data-icon="textSize" title="Text size"><input id="textSize" name="textSize" type="number" min="0" step="any" aria-label="Text size"></label>
     <label class="fld" data-icon="decimals" title="Decimal places"><input id="decimals" name="decimals" type="number" min="0" max="4" step="1" aria-label="Decimal places"></label>
     <label class="fld" title="Arrowhead"><span id="arrowPic"></span><select id="arrowStyle" name="arrowStyle" aria-label="Arrowhead"></select></label>
-    <label class="fld" data-icon="arrow" title="Arrow length (mm)"><input id="arrow" name="arrow" type="number" min="0" step="any" aria-label="Arrow length (mm)"></label>
-    <label class="fld" data-icon="gap" title="Gap between the part and the extension lines (mm)"><input id="gap" name="gap" type="number" min="0" step="any" aria-label="Gap to part (mm)"></label>
-    <label class="fld" data-icon="extend" title="How far extension lines go past the dimension line (mm)"><input id="extend" name="extend" type="number" min="0" step="any" aria-label="Line overshoot (mm)"></label>
-    <label class="fld" data-icon="offset" title="Distance of Overall size dimensions from the part (mm). A dimension line you drag keeps its place."><input id="offset" name="offset" type="number" min="0" step="any" aria-label="Overall offset (mm)"></label>
-    <span class="unit">mm</span>
+    <label class="fld" data-icon="arrow" title="Arrow length"><input id="arrow" name="arrow" type="number" min="0" step="any" aria-label="Arrow length"></label>
+    <label class="fld" data-icon="gap" title="Gap between the part and the extension lines"><input id="gap" name="gap" type="number" min="0" step="any" aria-label="Gap to part"></label>
+    <label class="fld" data-icon="extend" title="How far extension lines go past the dimension line"><input id="extend" name="extend" type="number" min="0" step="any" aria-label="Line overshoot"></label>
+    <label class="fld" data-icon="offset" title="Distance of Overall size dimensions from the part. A dimension line you drag keeps its place."><input id="offset" name="offset" type="number" min="0" step="any" aria-label="Overall offset"></label>
+    <span class="unit" id="unitLabel">mm</span>
     <textarea id="dims" name="dims" hidden></textarea>
     <textarea id="tb" name="tb" hidden></textarea>
   </form>

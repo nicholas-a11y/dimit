@@ -61,7 +61,12 @@ export const ARROW_STYLES = {
 const POINTED = new Set(["arrow", "short", "open", "thin", "thinner"]);
 const roomInside = (o, length) => length >= 2.5 * o.arrow || !POINTED.has(o.arrowStyle);
 
+// Units: the drawing is always mm; "in" shows the measurements in inches and takes the style's
+// lengths (text size, arrow, gap, overshoot, offset) in inches too.
+export const UNITS = { mm: 1, in: 25.4 };
+
 export const DEFAULTS = {
+  units: "mm",
   layer: 30,        // T1: never cut or engraved unless the user enables it
   textSize: 3,      // mm (font size, as LightBurn's H)
   decimals: 1,
@@ -132,17 +137,27 @@ function check(o) {
     if (d.to !== undefined && !isPoint(d.to)) throw bad("to must be a point [dx, dy]");
     if (d.edge !== undefined && (!["h", "v"].includes(d.type) || !Number.isFinite(d.edge))) throw bad("edge must be a number, on a horizontal or vertical dimension");
   });
+  const units = String(o.units ?? "mm");
+  if (!UNITS[units]) throw new Error("units must be mm or in");
+  // a length option in the chosen units, checked and returned in mm
+  const mm = (k, min, max) => {
+    const v = Number(o[k]) * UNITS[units], r = (x) => +(x / UNITS[units]).toFixed(4);
+    if (!Number.isFinite(v) || v < min || v > max) throw new Error(`${k} must be a number from ${r(min)} to ${r(max)} ${units}`);
+    return v;
+  };
   // Overall size dimensions sit at the offset from the part's edge.
-  const offset = n("offset", 0, 1000);
+  const offset = mm("offset", 0, 1000);
   dims = dims.map((d) => d.edge === undefined ? d
     : { ...d, at: d.type === "h" ? [d.at[0], d.edge - offset] : [d.edge - offset, d.at[1]] });
   const arrowStyle = String(o.arrowStyle ?? "arrow");
   if (!ARROW_STYLES[arrowStyle]) throw new Error(`arrowStyle must be one of ${Object.keys(ARROW_STYLES).join(", ")}`);
   const font = String(o.font ?? "").trim();
   if (!font) throw new Error("font can't be empty");
+  const tb = checkTitleBlock(o.tb ?? TB_DEFAULTS);
+  tb.values = { ...tb.values, units }; // the title block always names the units the numbers are in
   return {
-    layer: lay, decimals, font, dims, arrowStyle, tb: checkTitleBlock(o.tb ?? TB_DEFAULTS),
-    textSize: n("textSize", 0.5, 100), arrow: n("arrow", 0, 50), gap: n("gap", 0, 50), extend: n("extend", 0, 50),
+    layer: lay, decimals, units, font, dims, arrowStyle, tb,
+    textSize: mm("textSize", 0.5, 100), arrow: mm("arrow", 0, 50), gap: mm("gap", 0, 50), extend: mm("extend", 0, 50),
   };
 }
 
@@ -178,12 +193,13 @@ export function measure(d) {
   return Math.abs(dot(sub(d.p2, d.p1), u));
 }
 
-/** The measurement as shown: the value, with Ø, R or °. Empty for a leader. */
-export const value = (d, decimals) =>
-  d.type === "l" ? "" : (d.type === "d" ? "Ø" : d.type === "r" ? "R" : "") + format(measure(d), decimals) + (d.type === "g" ? "°" : "");
+/** The measurement as shown: the value (lengths in `units`), with Ø, R or °. Empty for a leader. */
+export const value = (d, decimals, units = "mm") =>
+  d.type === "l" ? "" : (d.type === "d" ? "Ø" : d.type === "r" ? "R" : "") + format(measure(d) / (d.type === "g" ? 1 : UNITS[units]), decimals) + (d.type === "g" ? "°" : "");
 
 /** The text of a dimension: its own text (with <> replaced by the measurement), or the measurement. */
-export const label = (d, decimals) => (typeof d.txt === "string" && d.txt !== "" ? d.txt.replaceAll("<>", value(d, decimals)) : value(d, decimals));
+export const label = (d, decimals, units = "mm") =>
+  typeof d.txt === "string" && d.txt !== "" ? d.txt.replaceAll("<>", value(d, decimals, units)) : value(d, decimals, units);
 
 const linesOf = (str) => str.split(/\r?\n/);
 
@@ -265,7 +281,7 @@ function linear(o, d) {
     if (l > o.gap + 1e-6) { const w = unit(v); shapes.push(line(o, add(p, mulv(w, o.gap)), add(q, mulv(w, o.extend)))); }
   }
   const span = len(sub(q2, q1)), w = span > 1e-9 ? unit(sub(q2, q1)) : u;
-  const mid = mulv(add(q1, q2), 0.5), str = label(d, o.decimals);
+  const mid = mulv(add(q1, q2), 0.5), str = label(d, o.decimals, o.units);
   const anchor = d.to ? add(mid, d.to) : mid;
   // the line runs under moved text, if that is beyond an end
   const s = dot(sub(anchor, q1), w), half = textWidth(o, str) / 2 + 0.5;
@@ -286,7 +302,7 @@ function linear(o, d) {
 function circular(o, d) {
   const toAt = sub(d.at, d.c), dist = len(toAt);
   const w = dist > 1e-9 ? unit(toAt) : [1, 0];
-  const edge = add(d.c, mulv(w, d.r)), str = label(d, o.decimals);
+  const edge = add(d.c, mulv(w, d.r)), str = label(d, o.decimals, o.units);
   const shapes = [];
   // A small circle has no room for arrows on it (a diameter's two would overlap): one arrow points
   // in at the edge from outside instead.
@@ -338,7 +354,7 @@ function angular(o, d) {
     const out = Math.min(Math.max(2 * o.arrow, 1) / R, Math.PI / 2) * sg;
     shapes.push(arc(o, c, R, a1 - out, sweep + 2 * out), arrowhead(o, e1, tan(a1)), arrowhead(o, e2, mulv(tan(a2), -1)));
   }
-  const am = a1 + sweep / 2, mid = polar(c, R, am), str = label(d, o.decimals);
+  const am = a1 + sweep / 2, mid = polar(c, R, am), str = label(d, o.decimals, o.units);
   const anchor = d.to ? add(mid, d.to) : mid;
   const ra = Math.atan2(anchor[1] - c[1], anchor[0] - c[0]);
   const t = label_(o, anchor, [-Math.sin(ra), Math.cos(ra)], str, 0.3 * o.textSize + 0.5, unit(sub(anchor, c)));
@@ -354,7 +370,7 @@ function angular(o, d) {
 }
 
 function leader(o, d) {
-  const v = sub(d.p, d.at), str = label(d, o.decimals);
+  const v = sub(d.p, d.at), str = label(d, o.decimals, o.units);
   const t = sideText(o, d.at, d.at[0] >= d.p[0] ? 1 : -1, str);
   const shapes = [polyline({ layer: o.layer, points: [d.p, d.at, t.shoulder] })];
   if (len(v) > 1e-9) shapes.push(arrowhead(o, d.p, unit(v)));

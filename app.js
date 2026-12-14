@@ -2,7 +2,7 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union } from "./tool.js";
+import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union } from "./tool.js";
 import { readDrawing, findSnap, SNAP_KINDS, nearestCircle, nearestItem, nearestLine, defaultMaterialLayer } from "./read.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
@@ -43,9 +43,35 @@ for (const [k, v] of Object.entries({ ...DEFAULTS, ...saved, dims: DEFAULTS.dims
 const read = () => Object.fromEntries([...form.elements].filter((e) => e.name).map((e) =>
   [e.name, e.type === "checkbox" ? e.checked : e.type === "number" || e.name === "layer" ? Number(e.value) : e.value]));
 if (!ARROW_STYLES[form.elements.arrowStyle.value]) form.elements.arrowStyle.value = DEFAULTS.arrowStyle;
+// Units: the user's own choice once they've made one; before that, a "units=in" (or "units=mm")
+// in the user agent suffix of LightBurn's web tool entry; otherwise mm. A project file doesn't say
+// which units LightBurn shows, so it can't be read from there.
+{
+  const ua = /\bunits=(mm|in|inch|inches)\b/i.exec(navigator.userAgent)?.[1].toLowerCase();
+  if (!UNITS[saved.units] && ua) form.elements.units.value = ua === "mm" ? "mm" : "in";
+  if (!UNITS[form.elements.units.value]) form.elements.units.value = "mm";
+}
+let units = form.elements.units.value;
+const LENGTHS = ["textSize", "arrow", "gap", "extend", "offset"];
+// Switching units converts the style's lengths, and suggests 3 decimals for inches, 1 for mm.
+// A field the user hasn't touched since keeps its exact length, so mm -> in -> mm gives 2.5 again.
+const exact = {};
+function changeUnits(to) {
+  for (const name of LENGTHS) {
+    const e = form.elements[name], v = Number(e.value);
+    if (e.value === "" || !Number.isFinite(v)) continue;
+    const mm = exact[name]?.shown === e.value ? exact[name].mm : v * UNITS[units];
+    e.value = String(+(mm / UNITS[to]).toFixed(to === "in" ? 4 : 2));
+    exact[name] = { shown: e.value, mm };
+  }
+  form.elements.decimals.value = to === "in" ? 3 : 1;
+  units = to;
+}
+const showUnits = () => { $("unitLabel").textContent = units; if (control?.units) control.units.textContent = units; };
 showArrowPic();
 form.addEventListener("submit", (e) => e.preventDefault());
 form.addEventListener("input", (e) => {
+  if (e.target.name === "units") { changeUnits(e.target.value); showUnits(); }
   if (e.target.name !== "dims" && e.target.name !== "tb") {
     const { dims, tb, ...style } = read();
     localStorage.setItem(STYLE_KEY, JSON.stringify(style));
@@ -388,7 +414,7 @@ editBox.addEventListener("blur", () => closeEditor(true));
 // and notes come from each opened project; the user can change any of them.
 
 const TB_KEY = "dimit-titleblock";
-const KEEP = ["company", "drawnBy", "units", "tolerance"];
+const KEEP = ["company", "drawnBy", "tolerance"];
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 let tb, logoData = null, fromFile = {}, materials = [];
 {
@@ -450,6 +476,7 @@ for (const f of FIELDS) {
   row.append(show, lab);
   let input;
   if (f.key === "scale") input = Object.assign(document.createElement("span"), { className: "hint", textContent: "automatic" });
+  else if (f.key === "units") input = Object.assign(document.createElement("span"), { className: "hint", textContent: units, title: "Set with Units at the start of the style row" });
   else if (f.key === "logo") {
     input = document.createElement("span");
     const pick = Object.assign(document.createElement("input"), { type: "file", accept: "image/png,image/jpeg", hidden: true });
@@ -667,7 +694,7 @@ function click(p) {
     const it = drawing && nearestItem(drawing, p, tol());
     if (!it) return setStatus("No part there. Click on a shape's outline.", true);
     // edge: the line follows the Overall offset field until it's dragged
-    const off = Number(form.elements.offset.value) || 0;
+    const off = (Number(form.elements.offset.value) || 0) * UNITS[units];
     const [x0, y0, x1, y1] = it.box;
     commit([...dims,
       { type: "h", p1: [x0, y0], p2: [x1, y0], at: [(x0 + x1) / 2, y0 - off], edge: y0 },

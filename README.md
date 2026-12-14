@@ -10,7 +10,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
 
 - **Top row:** Open, Example and Page on the left; **Sheet**, **PDF**, **Send** and **Help** on the right.
 - **Second row:** the dimension tools, Undo, Clear and Fit.
-- **Third row: the dimension style.** Layer, font, text size, decimals, arrow length, gap to the part, line overshoot and the offset of Overall size, all in mm, and the arrowhead: arrow, dot, tick, short, open, thin or thinner arrow, or none (for every dimension and leader; the arrow length sets the size of a dot or tick, and only arrows turn to point in from outside when a dimension is too short for them). Hover a field for its name. The part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default); the swatch beside Layer shows the dimensions' colour.
+- **Third row: the dimension style.** Units, layer, font, text size, decimals, arrow length, gap to the part, line overshoot and the offset of Overall size, in the chosen units, and the arrowhead: arrow, dot, tick, short, open, thin or thinner arrow, or none (for every dimension and leader; the arrow length sets the size of a dot or tick, and only arrows turn to point in from outside when a dimension is too short for them). Hover a field for its name. The part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default); the swatch beside Layer shows the dimensions' colour.
 - **Help** shows the steps as picture cards. **Open in its own window** shows the same steps on a page of their own (`help.html`).
 
 1. In LightBurn, save the project. Drop the `.lbrn2` file on the tool, or click **Open**. MillMage projects (`.mage`) open too. **Example** goes back to the example part (if your project has dimensions, click it twice).
@@ -38,7 +38,7 @@ The bar at the bottom works like Rhino's object snaps. A red square and a label 
 | End | Ends of open lines and curves, and corners (any node next to a straight segment) | yes |
 | Near | Any point on a line or curve. Used only when no other snap is in reach. | no |
 | Mid | Midpoints of straight segments and of arcs | yes |
-| Cen | Centres of circles, arcs, rectangles, polygons and ellipses. Hovering a circle's or arc's outline also gives its centre, when no point is closer. | yes |
+| Cen | Centres of circles, arcs, rectangles, polygons, stars and ellipses. Hovering a circle's or arc's outline also gives its centre, when no point is closer. | yes |
 | Int | Where two lines or curves cross (not where they simply join) | yes |
 | Perp | Second point only: the foot of the perpendicular from the first point to a line or curve | yes |
 | Tan | Second point only: the tangent point from the first point to a circle, arc or curve | yes |
@@ -62,7 +62,7 @@ Click **Sheet** at the top. It turns the sheet on and opens the Sheet panel besi
   - Material and thickness come from the layers assigned from the **Material Library**. The default is the cut layer that runs last. The drop-down lists every linked layer, and you can type over the name.
   - If no layer gives a thickness, the project's material height is used, when it's set.
   - These fields are marked "from file". You can change any of them.
-- **Remembered for next time:** whether the sheet is on, the template, paper, the fields you left out, company, logo, drawn by, units and tolerance.
+- **Remembered for next time:** whether the sheet is on, the template, paper, the fields you left out, company, logo, drawn by and tolerance. The Units field always shows the units the dimensions are in.
 - **Also send it to LightBurn** adds the frame and title block to the file, as one more group on the dimensions' layer. The part keeps its true size, so at 1:2 the frame is twice the paper size. The frame may reach past the edge of your bed; it's on a tool layer, so it isn't cut.
 - The logo shows on the page only. LightBurn only accepts images on C layers, and the frame is on a tool layer, so the logo isn't sent.
 
@@ -71,14 +71,15 @@ Click **Sheet** at the top. It turns the sheet on and opens the Sheet panel besi
 - Each dimension is a **group** of lines, arcs, closed arrowheads and editable text, so you can move or delete it as one in LightBurn.
 - **Layer:** T1 by default, so dimensions are never cut or engraved unless you enable that layer. Any C-layer or T2 can be chosen.
 - **Style:** text 3 mm Arial, 1 decimal, 2.5 mm arrows, a 2 mm gap to the part and 1.5 mm overshoot. All of these can be changed, and the page remembers your style.
-- **Units:** mm, numbers only (`80.0`, `Ø8.0`, `R6.0`), and degrees for angles (`45.0°`).
+- **Units:** mm or inches, numbers only (`80.0`, `Ø8.0`, `R6.0`, or `3.150`, `Ø0.315`, `R0.236`), and degrees for angles (`45.0°`). Choose with **Units** at the start of the style row. Switching converts the style's lengths (text size, arrow, gap, overshoot, offset) and sets 3 decimals for inches or 1 for mm. The drawing itself doesn't change: LightBurn files are always in mm.
+  - The choice is remembered. A LightBurn project file doesn't say which units LightBurn shows, so on a first visit the tool starts in mm, unless the web tool entry's **User agent suffix** (Web Tools > Manage User Tools) contains `units=in`.
 
 ## Files
 
 | File | What it is |
 | --- | --- |
 | `index.html`, `app.js` | The page: loading, drawing, the snap bar, picking, hand-off. |
-| `read.js` | Reads one page of a saved `.lbrn2` or MillMage `.mage` (by default the page that was showing; `pages` lists them) into geometry in project coordinates: rects, ellipses, polygons, paths (lines, Beziers, shared lists), groups, text outlines and bitmap frames. Finds snap points, circles and arcs; `findSnap` picks the object snap under the pointer. Also reads the project's notes, material height and Material Library links (`info`). |
+| `read.js` | Reads one page of a saved `.lbrn2` or MillMage `.mage` (by default the page that was showing; `pages` lists them) into geometry in project coordinates: rects, ellipses, polygons, stars, paths (lines, Beziers, shared lists), groups, text outlines and bitmap frames. Finds snap points, circles and arcs; `findSnap` picks the object snap under the pointer. Also reads the project's notes, material height and Material Library links (`info`). |
 | `tool.js` | Turns the list of dimensions (the hidden `dims` field) into the `.lbrn2` file (`makeFile`), and gives each dimension's handles (`grips`, `moveGrip`). |
 | `print.js` | The PDF sheet: places the part, the dimensions, the frame, the title block and the logo on the page at the sheet's scale. |
 | `pdf.js` | A small vector PDF writer (one page; lines, Beziers, Helvetica text, JPEG images; no dependencies). |
@@ -108,7 +109,7 @@ The page can't tell which program it's running in, so the wording follows the pr
 - Tolerances, prefixes and suffixes as a style (use the text, e.g. `<> ±0.1`).
 - Snapping to text outlines and bitmap frames.
 - Apparent intersections (where extended lines would meet), such as the sharp corner of a rounded rectangle.
-- Inch units, and text that doesn't fit between short extension lines (the arrows flip outside, but the text stays centred).
+- Text that doesn't fit between short extension lines (the arrows flip outside, but the text stays centred).
 - PDF text uses Helvetica, whatever the font setting; characters outside Western European (Windows-1252) print as `?`. Text from the part (LightBurn text outlines) prints as outlines.
 - Mirrored projects (MirrorX/MirrorY) are loaded, but you get a warning: check the result.
-- Polygons, stars, QR codes and other special shapes are drawn from their saved outline when there is one; otherwise they're skipped and listed in the status bar.
+- QR codes, barcodes and other special shapes are drawn from their saved outline when there is one; otherwise they're skipped and listed in the status bar.

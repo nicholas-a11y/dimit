@@ -253,6 +253,40 @@ export function readDrawing(text, page) {
         g.snaps.push({ p: P(0, 0), kind: "cen" });
         break;
       }
+      case "Star":
+      case "DualStar": {
+        // Saved without points. Star: 2N corners every 180/N degrees from -90, points (Rx, Ry) and
+        // inner corners (Ra times that). DualStar: 4N corners every 90/N degrees, radius 1, Ra, Ra2,
+        // Ra. Bu (bulge) 0 gives straight edges; otherwise each edge is a Bezier: at a tip, handles at
+        // right angles to its radius, Bu x half the distance to the next tip; at an inner corner, 0.33
+        // of the way to the facing handle end of the neighbouring tip (checked against Convert to Path).
+        const dual = node.attrs.Type === "DualStar";
+        const rx = num(node.attrs.Rx), ry = num(node.attrs.Ry), n = Math.round(num(node.attrs.N));
+        const ra = num(node.attrs.Ra), ra2 = dual ? num(node.attrs.Ra2) : 0, bu = Number(node.attrs.Bu ?? 0) || 0;
+        if (!(n >= 3 && rx > 0 && ry > 0 && ra >= 0 && ra2 >= 0)) { skipped[node.attrs.Type] = (skipped[node.attrs.Type] ?? 0) + 1; break; }
+        const m = dual ? 4 * n : 2 * n;
+        const f = (i) => (i % 2 ? ra : dual && i % 4 === 2 ? ra2 : 1);
+        const V = Array.from({ length: m }, (_, i) => {
+          const a = -Math.PI / 2 + (i * 2 * Math.PI) / m;
+          return [f(i) * rx * Math.cos(a), f(i) * ry * Math.sin(a)];
+        });
+        const first = g.segs.length;
+        if (!bu) for (let i = 0; i < m; i++) g.segs.push({ a: P(...V[i]), b: P(...V[(i + 1) % m]), layer });
+        else {
+          const c0 = V.map((v) => v), c1 = V.map((v) => v);
+          for (let i = 0; i < m; i += 2) {
+            const v = V[i], r = Math.hypot(...v), nx = V[(i + 2) % m];
+            const L = (bu * Math.hypot(nx[0] - v[0], nx[1] - v[1])) / 2, t = r > 0 ? [-v[1] / r, v[0] / r] : [1, 0];
+            c0[i] = [v[0] + t[0] * L, v[1] + t[1] * L]; c1[i] = [v[0] - t[0] * L, v[1] - t[1] * L];
+          }
+          const toward = (v, h) => [v[0] + 0.33 * (h[0] - v[0]), v[1] + 0.33 * (h[1] - v[1])];
+          for (let i = 1; i < m; i += 2) { c1[i] = toward(V[i], c0[i - 1]); c0[i] = toward(V[i], c1[(i + 1) % m]); }
+          for (let i = 0; i < m; i++) { const j = (i + 1) % m; g.segs.push({ a: P(...V[i]), c0: P(...c0[i]), c1: P(...c1[j]), b: P(...V[j]), layer }); }
+        }
+        analyse(g.segs.slice(first), g);
+        g.snaps.push({ p: P(0, 0), kind: "cen" });
+        break;
+      }
       case "Ellipse": {
         const rx = num(node.attrs.Rx), ry = num(node.attrs.Ry), k = 0.5523;
         const C = (x0, y0, ax, ay, bx, by, x1, y1) => g.segs.push({ a: P(x0, y0), c0: P(ax, ay), c1: P(bx, by), b: P(x1, y1), layer });
