@@ -131,7 +131,6 @@ The page can't tell which program it's running in, so the wording follows the pr
 
 ## Not yet
 
-- Dimensions sent by versions of this tool from before the tag (December 2026) open as plain drawing.
 - Arc length, ordinate and rotated dimensions; centre marks.
 - Leaders with more than one bend.
 - Tolerances, prefixes and suffixes as a style (use the text, e.g. `<> ±0.1`).
