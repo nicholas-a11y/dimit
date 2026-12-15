@@ -51,7 +51,8 @@ export function makePdf(options, drawing, logo = null) {
         ...(g.kind === "bezier" ? { c0: at(t, v[g.from].c0.x, v[g.from].c0.y), c1: at(t, v[g.to].c1.x, v[g.to].c1.y) } : {}),
       }));
       const closed = s.segments.length > 2 && s.segments.at(-1).to === s.segments[0].from;
-      pg.path(segs, { fill: closed });
+      // arrowheads and dots are filled; a note's box (four straight sides) is an outline
+      pg.path(segs, { fill: closed && !(s.segments.length === 4 && s.segments.every((g) => g.kind !== "bezier")) });
     } else if (s.type === "Text") pg.text(s.text, s.size, t, s.alignH ?? "left");
   };
 

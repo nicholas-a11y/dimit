@@ -14,7 +14,7 @@
 // for each kind, which shapes come first, then the arrowheads, then the text. A group only counts
 // when drawing the dimension read from it gives the group again, shape for shape, within 0.01 mm.
 
-import { DEFAULTS, UNITS, ARROW_STYLES, checkOptions, dimShapes, readTag, gapCode, value } from "./tool.js";
+import { DEFAULTS, UNITS, ARROW_STYLES, checkOptions, dimShapes, readTag, gapCode, value, withTextWidth, LINE, PAD } from "./tool.js";
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -32,7 +32,7 @@ const TOL = 0.01; // mm
 // ---------- the shapes of a group, by what they look like ----------
 
 // A path member -> { kind, pts } with kind line2 (one line), open3 (two lines), closed3 (a
-// triangle), dot (a closed circle of Beziers), arc (open Beziers), or other.
+// triangle), rect4 (a closed four-sided outline: a note's box), dot (a closed circle of Beziers), arc (open Beziers), or other.
 function shapeOf(m) {
   const s = m.segs, n = s.length;
   if (!n) return { kind: "other" };
@@ -43,6 +43,7 @@ function shapeOf(m) {
   if (lines && n === 1) return { kind: "line2", pts };
   if (lines && n === 2 && !closed) return { kind: "open3", pts };
   if (lines && n === 3 && closed) return { kind: "closed3", pts: pts.slice(0, 3) };
+  if (lines && n === 4 && closed) return { kind: "rect4", pts: pts.slice(0, 4) };
   if (!lines && closed && s.every((g) => g.c0)) return { kind: "dot", pts };
   if (!lines && !closed && s.every((g) => g.c0)) return { kind: "arc", pts, segs: s };
   return { kind: "other" };
@@ -207,9 +208,27 @@ function angularCandidates(tag, pre, tips, S) {
   return out;
 }
 
+// A note. Plain with a leader: the leader's bend is `at`. Text only: `at` is where its lines start,
+// level with their middle. Boxed: `at` is on the side of the box (where the leader meets it), and
+// the text's width comes from the box (the page measured it when it was sent).
 function leaderCandidates(tag, pre, tips, S, text) {
-  if (pre.length !== 1 || pre[0].kind !== "open3") return [];
-  return leaderEnds(pre[0].pts, S.textSize).map(([p]) => ({ type: "l", p, at: pre[0].pts[1], txt: text.str }));
+  if (!tag.box && !tag.text) {
+    if (pre.length !== 1 || pre[0].kind !== "open3") return [];
+    return leaderEnds(pre[0].pts, S.textSize).map(([p]) => ({ type: "l", p, at: pre[0].pts[1], txt: text.str }));
+  }
+  const h = S.textSize, n = text.str.split(/\r?\n/).length;
+  const atY = text.m[5] + 0.36 * h + ((n - 1) * LINE * h) / 2;
+  if (!tag.box) return pre.length ? [] : [{ type: "l", at: [text.m[4], atY], txt: text.str }];
+  const want = tag.text ? ["rect4"] : ["line2", "rect4"];
+  if (pre.length !== want.length || pre.some((s, i) => s.kind !== want[i])) return [];
+  const r = pre[pre.length - 1].pts, xs = r.map((q) => q[0]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), inkW = x1 - x0 - 2 * PAD * h;
+  if (tag.text) return [{ type: "l", at: [x0, atY], txt: text.str, box: true, inkW }];
+  const ends = pre[0].pts, out = [];
+  for (const [p, at] of [[ends[0], ends[1]], [ends[1], ends[0]]]) {
+    if (Math.abs(at[0] - x0) < TOL || Math.abs(at[0] - x1) < TOL) out.push({ type: "l", p, at, txt: text.str, box: true, inkW });
+  }
+  return out;
 }
 
 // ---------- checking a candidate: draw it and compare ----------
@@ -289,7 +308,7 @@ export function recognise(drawing, options = {}) {
     const layer = text.layer;
     if (ms.some((m) => m.layer !== layer)) return null;
     const shapes = ms.slice(0, -1).map(shapeOf);
-    const counts = { h: [2, 0], v: [2, 0], a: [2, 0], d: [2, 1, 0], r: [2, 1, 0], g: [2, 0], l: [1, 0] }[tag.type];
+    const counts = tag.text ? [0] : { h: [2, 0], v: [2, 0], a: [2, 0], d: [2, 1, 0], r: [2, 1, 0], g: [2, 0], l: [1, 0] }[tag.type];
     for (const k of counts) {
       if (k > shapes.length) continue;
       const heads = shapes.slice(shapes.length - k).map(headOf);
@@ -311,7 +330,7 @@ export function recognise(drawing, options = {}) {
   // Draw candidate d with the style read so far (the current options where the group doesn't
   // show a value), placing its text where the file has it, and compare with the group.
   function tryOne(cand, S0, text, members) {
-    const { extend, ...d0 } = cand;
+    const { extend, inkW, ...d0 } = cand;
     const U = UNITS[S0.units];
     // lengths as the form shows them: 4 decimals in the dimension's units (read from the drawing,
     // they carry rounding that could tip "room for the arrows inside" the other way)
@@ -328,7 +347,7 @@ export function recognise(drawing, options = {}) {
     if (d.edge !== undefined) d.at = d.type === "h" ? [d.at[0], d.edge - offset] : [d.edge - offset, d.at[1]];
     let drawn;
     try {
-      drawn = dimShapes(o, d);
+      drawn = inkW === undefined ? dimShapes(o, d) : withTextWidth(inkW, () => dimShapes(o, d));
       // The text may have been dragged off its usual place (`to`): move it to where the file has it.
       // Less than the tolerance is LightBurn's rounding (it keeps coordinates as 32-bit floats), not
       // a drag: a `to`, however small, would run the dimension line on under wide text.

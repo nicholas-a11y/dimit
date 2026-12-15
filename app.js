@@ -2,7 +2,7 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union } from "./tool.js";
+import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
 import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestLine, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
@@ -15,14 +15,14 @@ const $ = (id) => document.getElementById(id);
 const form = $("options"), svg = $("canvas"), statusEl = $("status"), wrap = $("canvasWrap");
 const inLightBurn = /QtWebEngine/.test(navigator.userAgent); // LightBurn's built-in browser
 const SVGNS = "http://www.w3.org/2000/svg";
-const NAMES = { s: "Select", h: "Horizontal", v: "Vertical", a: "Aligned", g: "Angle", d: "Diameter", r: "Radius", l: "Leader", o: "Overall size" };
+const NAMES = { s: "Select", h: "Horizontal", v: "Vertical", a: "Aligned", g: "Angle", d: "Diameter", r: "Radius", l: "Note", o: "Overall size" };
 const LINEAR = ["Click the first point.", "Click the second point.", "Click where the dimension line goes."];
 const PROMPTS = {
   s: ["Click a dimension to select it. Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it."],
   h: LINEAR, v: LINEAR, a: LINEAR,
   d: ["Click a circle.", `Click where the label goes. Hold ${KEYS.alt} to swap the arrows.`],
   r: ["Click a circle.", `Click where the label goes. Hold ${KEYS.alt} to swap the arrows.`],
-  l: ["Click where the arrow points.", "Click where the text goes."],
+  l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes."],
   o: ["Click a part: its width and height are added."],
 };
 const ANGLE_LINES = ["Click a line (or a point, for a three-point angle).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured."];
@@ -35,6 +35,16 @@ for (const [v, t] of [[30, "T1 (tool layer)"], [31, "T2 (tool layer)"], ...Array
   layerSel.append(new Option(t, v));
 for (const [k, [label]] of Object.entries(ARROW_STYLES)) form.elements.arrowStyle.append(new Option(label, k));
 const showArrowPic = () => $("arrowPic").replaceChildren(icon("head-" + form.elements.arrowStyle.value, 26));
+// LightBurn lines text up by its ink, so a note's box is sized from the inked width of its text,
+// measured here in the same font.
+{
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (ctx) setTextMeasure((font, size, str) => {
+    ctx.font = `100px "${font}", Arial, sans-serif`;
+    const m = ctx.measureText(str);
+    return Math.max(0, (m.actualBoundingBoxLeft ?? 0) + (m.actualBoundingBoxRight ?? 0)) / 100 * size;
+  });
+}
 const STYLE_KEY = "dimit-style";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(STYLE_KEY) ?? "{}"); } catch { return {}; } })();
 for (const [k, v] of Object.entries({ ...DEFAULTS, ...saved, dims: DEFAULTS.dims })) {
@@ -55,7 +65,7 @@ if (!ARROW_STYLES[form.elements.arrowStyle.value]) form.elements.arrowStyle.valu
 let units = form.elements.units.value;
 const LENGTHS = ["textSize", "arrow", "gap", "extend", "offset"];
 // Switching units converts the style's lengths, and suggests 3 decimals for inches, 1 for mm.
-// A field the user hasn't touched since keeps its exact length, so mm -> in -> mm gives 4.5 again.
+// A field the user hasn't touched since keeps its exact length, so mm -> in -> mm gives 3 again.
 const exact = {};
 function changeUnits(to) {
   for (const name of LENGTHS) {
@@ -344,9 +354,11 @@ function drawShape(s, m, parent, stroke, width = 1, hit = false) {
     const v = s.vertices.map((p) => [t[0] * p.x + t[2] * p.y + t[4], t[1] * p.x + t[3] * p.y + t[5]]);
     const tc = (c) => [t[0] * c.x + t[2] * c.y + t[4], t[1] * c.x + t[3] * c.y + t[5]];
     const closed = s.segments.length > 2 && s.segments.at(-1).to === s.segments[0].from;
+    // arrowheads and dots are filled; a note's box (four straight sides) is an outline
+    const filled = closed && !(s.segments.length === 4 && s.segments.every((g) => g.kind !== "bezier"));
     const d = "M" + s.segments.map((g, i) => (i ? "" : `${v[g.from][0]} ${v[g.from][1]}`) +
       (g.kind === "bezier" ? `C${tc(s.vertices[g.from].c0).join(" ")} ${tc(s.vertices[g.to].c1).join(" ")} ${v[g.to].join(" ")}` : `L${v[g.to][0]} ${v[g.to][1]}`)).join("") + (closed ? "Z" : "");
-    el("path", { d, fill: closed ? stroke : "none", stroke, "stroke-width": width, "vector-effect": "non-scaling-stroke" }, parent);
+    el("path", { d, fill: filled ? stroke : "none", stroke, "stroke-width": width, "vector-effect": "non-scaling-stroke" }, parent);
     if (hit) el("path", { d, fill: "none", stroke: "transparent", "stroke-width": 12, "vector-effect": "non-scaling-stroke", "pointer-events": "stroke" }, parent);
   } else if (s.type === "Text") {
     // LightBurn puts the last line's baseline on the origin; earlier lines are above it
@@ -399,6 +411,7 @@ function pending() {
   if (mode === "g" && !angleByPoints() && picks.length === 2) return { type: "g", l1: picks[0].line, l2: picks[1].line, at };
   if (mode === "g" && angleByPoints() && picks.length === 3) return { type: "g", l1: [picks[0], picks[1]], l2: [picks[0], picks[2]], at };
   if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at, txt: "Text" };
+  if (mode === "l" && !picks.length && altHeld) return { type: "l", at, txt: "Text" };
   return null;
 }
 
@@ -473,6 +486,10 @@ function placeToolbar() {
   const g = sel >= 0 && mode === "s" && !editing && !drag && gDims.querySelector(`[data-i="${sel}"]`);
   toolbar.hidden = !g;
   if (!g) return;
+  // a note: Leader and Box switch its leader and its box on and off
+  const note = dims[sel].type === "l";
+  $("selLeader").hidden = $("selBox").hidden = !note;
+  if (note) { $("selLeader").setAttribute("aria-pressed", String(!!dims[sel].p)); $("selBox").setAttribute("aria-pressed", String(!!dims[sel].box)); }
   const r = g.getBoundingClientRect(), w = wrap.getBoundingClientRect();
   const x = Math.min(Math.max(r.right - w.left + 6, 4), w.width - toolbar.offsetWidth - 4);
   const y = Math.min(Math.max(r.top - w.top - toolbar.offsetHeight - 6, 4), w.height - toolbar.offsetHeight - 4);
@@ -492,6 +509,18 @@ function removeSelected() {
   setStatus(`Dimension removed. ${KEYS.undo} brings it back.`);
 }
 $("selEdit").addEventListener("click", () => openEditor(sel));
+// A note's leader off leaves the text where it is; back on, the arrow starts below and to the left
+// of the text, ready to be dragged where it should point.
+function toggleNote(key) {
+  if (sel < 0 || dims[sel]?.type !== "l") return;
+  const d = structuredClone(dims[sel]);
+  if (key === "box") { if (d.box) delete d.box; else d.box = true; }
+  else if (d.p) delete d.p;
+  else { const h = read().textSize * UNITS[units]; d.p = [d.at[0] - 3 * h, d.at[1] - 3 * h]; }
+  commit(dims.map((x, j) => (j === sel ? d : x)));
+}
+$("selLeader").addEventListener("click", () => toggleNote("leader"));
+$("selBox").addEventListener("click", () => toggleNote("box"));
 $("selDelete").addEventListener("click", removeSelected);
 
 // The editor sits over the dimension's text. For a measured dimension it starts as "<>", which
@@ -506,8 +535,10 @@ function openEditor(i, leader = null) {
   if (g) { const r = g.getBoundingClientRect(); x = r.left - w.left; y = r.bottom - w.top + 4; }
   else [x, y] = toScreen(leader.at).map((v, j) => v + (j ? 10 : 6));
   editBox.value = leader ? "" : d.txt ?? "<>";
-  $("editHint").textContent = leader
-    ? "Type the leader's text. Enter applies, Shift+Enter starts a new line, Esc cancels."
+  $("boxWrap").hidden = d.type !== "l";
+  boxChk.checked = !!d.box;
+  $("editHint").textContent = d.type === "l"
+    ? "Type the note's text. Enter applies, Shift+Enter starts a new line, Esc cancels."
     : "<> is the measured value; type around it (e.g. 4× <> THRU) or replace it. Enter applies, Shift+Enter: new line, Esc cancels.";
   editor.hidden = false;
   editor.style.left = `${Math.min(Math.max(x, 4), w.width - editor.offsetWidth - 4)}px`;
@@ -520,35 +551,52 @@ function closeEditor(apply) {
   const ed = editing; editing = null; editor.hidden = true;
   const txt = editBox.value.replace(/\s+$/, "");
   if (ed.leader) {
-    if (apply && txt.trim()) { commit([...dims, { ...ed.leader, txt }]); setStatus("Leader added."); }
+    if (apply && txt.trim()) { commit([...dims, { ...ed.leader, txt }]); setStatus("Note added."); }
     else { renderDims(); renderOverlay(); prompt(); }
     return;
   }
   dims[ed.i] = ed.orig; // undo the live preview, then commit properly
   if (apply) {
-    const d = structuredClone(ed.orig);
-    if (txt.trim() && txt !== "<>") d.txt = txt; else if (d.type === "l") return changed(); else delete d.txt;
+    const d = editedFrom(ed.orig, txt);
     if (JSON.stringify(d) !== JSON.stringify(ed.orig)) commit(dims.map((x, j) => (j === ed.i ? d : x)));
     else changed();
   } else changed();
 }
+// The dimension being edited with the editor's text, and for a note its Box. A note keeps its text
+// when the box is emptied; a dimension goes back to its measurement.
+function editedFrom(orig, txt) {
+  const d = structuredClone(orig);
+  if (txt.trim() && txt !== "<>") d.txt = txt; else if (d.type !== "l") delete d.txt;
+  if (d.type === "l") { if (boxChk.checked) d.box = true; else delete d.box; }
+  return d;
+}
+const boxChk = $("editBoxChk");
 editBox.addEventListener("input", () => {
   if (!editing) return;
   const txt = editBox.value;
   if (editing.leader) editing.leader.txt = txt.trim() ? txt : "Text";
-  else {
-    const d = structuredClone(editing.orig);
-    if (txt.trim() && txt !== "<>") d.txt = txt; else if (d.type !== "l") delete d.txt;
-    dims[editing.i] = d; syncDims();
-  }
+  else { dims[editing.i] = editedFrom(editing.orig, txt); syncDims(); }
   renderDims();
 });
+boxChk.addEventListener("change", () => {
+  if (!editing) return;
+  if (editing.leader) { if (boxChk.checked) editing.leader.box = true; else delete editing.leader.box; }
+  else { dims[editing.i] = editedFrom(editing.orig, editBox.value); syncDims(); }
+  renderDims();
+});
+// Clicking the editor's own controls keeps the text box focused, so the editor stays open.
+editor.addEventListener("mousedown", (e) => { if (e.target !== editBox) e.preventDefault(); });
 editBox.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); closeEditor(true); }
   else if (e.key === "Escape") { e.preventDefault(); closeEditor(false); }
   e.stopPropagation();
 });
-editBox.addEventListener("blur", () => closeEditor(true));
+for (const el of [editBox, boxChk]) el.addEventListener("blur", (e) => { if (!editor.contains(e.relatedTarget)) closeEditor(true); });
+boxChk.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); closeEditor(true); }
+  else if (e.key === "Escape") { e.preventDefault(); closeEditor(false); }
+  e.stopPropagation();
+});
 
 // ---------- title block ----------
 // The settings that make up the user's template (which template, page, hidden fields, company,
@@ -825,6 +873,7 @@ function click(p) {
       commit([...dims, d]);
     }
   } else if (mode === "l") {
+    if (!picks.length && altHeld) { snap = null; openEditor(-1, { type: "l", at: p, txt: "Text" }); return; } // Alt: text only
     if (!picks.length) picks.push(p);
     else {
       const leader = { type: "l", p: picks[0], at: p, txt: "Text" };

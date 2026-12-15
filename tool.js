@@ -16,7 +16,9 @@
 //                                          passes through `at`, in the one of the four angles
 //                                          that contains it. Three points (vertex c, p1, p2):
 //                                          l1 = [c, p1], l2 = [c, p2].
-//   { type: "l", p, at, txt }              leader: an arrow at p, text at `at`
+//   { type: "l", p, at, txt, box }         note: an arrow at p, a leader to `at`, the text beside it.
+//                                          No p: the text alone, starting at `at`. box: true puts
+//                                          a box round the text (the leader then meets its side)
 // Optional on every kind:
 //   txt  the text instead of the measurement; "<>" in it stands for the measurement. Line breaks
 //        make several lines.
@@ -37,8 +39,8 @@ export const FILE_NAME = "dimensions.lbrn2";
 
 // An example: a few dimensions of the sample part in sample-part.js (the page starts with both).
 export const SAMPLE_DIMS = [
-  { type: "h", p1: [60, 75], p2: [140, 75], at: [100, 67], edge: 75 },
-  { type: "v", p1: [60, 75], p2: [60, 125], at: [52, 100], edge: 60 },
+  { type: "h", p1: [60, 75], p2: [140, 75], at: [100, 70], edge: 75 },
+  { type: "v", p1: [60, 75], p2: [60, 125], at: [55, 100], edge: 60 },
   { type: "d", c: [75, 110], r: 4, at: [62, 134] },
   { type: "r", c: [125, 90], r: 6, at: [150, 70] },
   { type: "a", p1: [95, 95], p2: [115, 115], at: [96, 123] },
@@ -73,11 +75,11 @@ export const DEFAULTS = {
   textSize: 5,      // mm (font size, as LightBurn's H)
   decimals: 1,
   font: "Arial",
-  arrow: 4.5,       // arrowhead length, mm (the size of a dot or tick)
+  arrow: 3,         // arrowhead length, mm (the size of a dot or tick)
   arrowStyle: "arrow", // one of ARROW_STYLES
   gap: 2,           // gap between the part and an extension line, mm
   extend: 1.5,      // how far extension lines run past the dimension line, mm
-  offset: 8,        // distance of "overall size" dimensions from the part edge, mm
+  offset: 5,        // distance of "overall size" dimensions from the part edge, mm
   dims: JSON.stringify(SAMPLE_DIMS),
   tb: JSON.stringify(TB_DEFAULTS),
 };
@@ -132,12 +134,13 @@ function check(o) {
       if (!isLine(d.l1) || !isLine(d.l2) || !isPoint(d.at)) throw bad("needs two lines l1 and l2 (each two different points) and a point at");
       if (!crossing(d.l1, d.l2)) throw bad("its two lines are parallel, so there's no angle");
     } else if (d?.type === "l") {
-      if (!isPoint(d.p) || !isPoint(d.at)) throw bad("needs points p and at");
-      if (typeof d.txt !== "string" || !d.txt.trim()) throw bad("a leader needs text");
+      if (!isPoint(d.at) || (d.p !== undefined && !isPoint(d.p))) throw bad("needs a point at (and p, where its arrow points, unless it's text only)");
+      if (typeof d.txt !== "string" || !d.txt.trim()) throw bad("a note needs text");
     } else throw bad(`unknown type ${JSON.stringify(d?.type)}`);
     if (d.txt !== undefined && (typeof d.txt !== "string" || d.txt.length > 500)) throw bad("txt must be text (at most 500 characters)");
     if (d.to !== undefined && !isPoint(d.to)) throw bad("to must be a point [dx, dy]");
     if (d.one !== undefined && (!["d", "r"].includes(d.type) || typeof d.one !== "boolean")) throw bad("one must be true or false, on a diameter or radius");
+    if (d.box !== undefined && (d.type !== "l" || typeof d.box !== "boolean")) throw bad("box must be true or false, on a note");
     if (d.edge !== undefined && (!["h", "v"].includes(d.type) || !Number.isFinite(d.edge))) throw bad("edge must be a number, on a horizontal or vertical dimension");
   });
   const units = String(o.units ?? "mm");
@@ -235,6 +238,18 @@ function sideText(o, at, side, str) {
   };
 }
 const textWidth = (o, str) => CHAR_W * o.textSize * Math.max(...linesOf(str).map((l) => l.length));
+
+// The inked width of one line of text, in mm, for a note's box. LightBurn aligns text by its ink,
+// so the box follows the ink. The page measures it in a canvas (setTextMeasure); without one it's
+// estimated. Reading a box back takes the width from the file (withTextWidth).
+const estimateInk = (font, size, str) => CHAR_W * size * str.length;
+let inkWidth = estimateInk;
+export function setTextMeasure(fn) { inkWidth = fn ?? estimateInk; }
+export function withTextWidth(w, fn) {
+  const keep = inkWidth;
+  inkWidth = () => w;
+  try { return fn(); } finally { inkWidth = keep; }
+}
 
 // The arrowhead at `tip`, pointing along `dir`, in the chosen style (null for none). Arrows are
 // closed triangles (filled in the preview and the PDF); an open arrow is two lines; a dot is a
@@ -372,13 +387,27 @@ function angular(o, d) {
   };
 }
 
+// A note's box sits this much (times the text size) clear of the ink; its bottom allows for
+// descenders, so it's the same height whatever the letters.
+const PAD = 0.4, DESC = 0.21;
 function leader(o, d) {
-  const v = sub(d.p, d.at), str = label(d, o.decimals, o.units);
-  const t = sideText(o, d.at, d.at[0] >= d.p[0] ? 1 : -1, str);
-  const shapes = [polyline({ layer: o.layer, points: [d.p, d.at, t.shoulder] })];
-  if (len(v) > 1e-9) shapes.push(arrowhead(o, d.p, unit(v)));
-  shapes.push(t.shape);
-  return { shapes, grips: [{ key: "p", p: d.p, snap: true }, { key: "at", p: d.at, snap: true }] };
+  const str = label(d, o.decimals, o.units), h = o.textSize, lines = linesOf(str), n = lines.length;
+  const side = d.p && d.at[0] < d.p[0] ? -1 : 1;
+  const grips = [...(d.p ? [{ key: "p", p: d.p, snap: true }] : []), { key: "at", p: d.at, snap: true }];
+  const arrow = () => d.p && len(sub(d.p, d.at)) > 1e-9 ? arrowhead(o, d.p, unit(sub(d.p, d.at))) : null;
+  const y = d.at[1] - 0.36 * h - ((n - 1) * LINE * h) / 2; // the last line's baseline, lines centred on at
+  const words = (x, align) => text({ layer: o.layer, x, y, text: str, size: h, font: o.font, alignH: align, alignV: "baseline" });
+  if (!d.box) {
+    if (!d.p) return { shapes: [words(d.at[0], "left")], grips };
+    const t = sideText(o, d.at, side, str);
+    return { shapes: [polyline({ layer: o.layer, points: [d.p, d.at, t.shoulder] }), arrow(), t.shape], grips };
+  }
+  const pad = PAD * h, w = Math.max(...lines.map((l) => inkWidth(o.font, h, l)));
+  const top = y + (n - 1) * LINE * h + CAP * h + pad, bottom = y - DESC * h - pad;
+  const x0 = d.at[0], x1 = x0 + side * (w + 2 * pad);
+  const box = polyline({ layer: o.layer, points: [[x0, bottom], [x1, bottom], [x1, top], [x0, top]], closed: true });
+  // the arrowhead goes after the lines (reading back expects it there)
+  return { shapes: [d.p ? line(o, d.p, d.at) : null, box, arrow(), words(x0 + side * pad, side > 0 ? "left" : "right")], grips };
 }
 
 const KINDS = { h: linear, v: linear, a: linear, d: circular, r: circular, g: angular, l: leader };
@@ -444,6 +473,10 @@ export const union = (a, b) => (!a ? b : !b ? a : [Math.min(a[0], b[0]), Math.mi
 // Under 1 % less power if the dimensions are ever on an output layer; nothing on a tool layer.
 const TAG_KINDS = ["h", "h+edge", "v", "v+edge", "a", "d", "d+one", "r", "r+one", "g", "l"];
 const GAP_CODES = 261; // 0-20 mm in 0.1 mm steps, then to 50 mm in 0.5 mm steps
+// Notes boxed or without a leader came later: their codes follow the first range (1-5742), so
+// files sent earlier keep their meaning. l: a note with a leader, t: text only.
+const TAG_MORE = ["l+box", "t", "t+box"];
+const MORE_AT = TAG_KINDS.length * 2 * GAP_CODES;
 export const gapCode = (g) => g <= 20 ? Math.round(g * 10) : Math.min(260, 200 + Math.round((g - 20) * 2));
 const gapOf = (c) => c <= 200 ? c / 10 : 20 + (c - 200) / 2;
 /** The sheet's group (frame and title block) is tagged too, so it isn't read back as part of the drawing. */
@@ -451,12 +484,16 @@ export const SHEET_TAG = 9999;
 
 /** The Power Scale that tags dimension d drawn with checked options o. */
 export function tagFor(o, d) {
+  const rest = (o.units === "in" ? 1 : 0) + 2 * gapCode(o.gap);
+  if (d.type === "l" && (d.box || !d.p)) { // the kinds added later, after the first range
+    return 99 + (MORE_AT + 1 + TAG_MORE.indexOf((d.p ? "l" : "t") + (d.box ? "+box" : "")) + TAG_MORE.length * rest) / 10000;
+  }
   const kind = TAG_KINDS.indexOf(d.type + (d.edge !== undefined ? "+edge" : d.one === true ? "+one" : ""));
-  const n = 1 + kind + TAG_KINDS.length * ((o.units === "in" ? 1 : 0) + 2 * gapCode(o.gap));
-  return 99 + n / 10000;
+  return 99 + (1 + kind + TAG_KINDS.length * rest) / 10000;
 }
 
-/** A Power Scale read from a file -> { sheet: true }, { type, edge, one, units, gap (mm) }, or null. */
+/** A Power Scale read from a file -> { sheet: true }, { type, edge, one, units, gap (mm) } (a note
+ * also box and text: boxed, text only), or null. */
 export function readTag(ps) {
   const v = Number(ps);
   if (!Number.isFinite(v) || v < 99.00005 || v > 99.99995) return null;
@@ -464,7 +501,12 @@ export function readTag(ps) {
   if (Math.abs(99 + n / 10000 - v) > 2e-5) return null;
   if (n === SHEET_TAG) return { sheet: true };
   const k = n - 1, kinds = TAG_KINDS.length;
-  if (k >= kinds * 2 * GAP_CODES) return null; // a later version's code
+  if (k >= MORE_AT) { // a boxed note, or text only
+    const k2 = k - MORE_AT, more = TAG_MORE.length;
+    if (k2 >= more * 2 * GAP_CODES) return null; // a later version's code
+    const kind = TAG_MORE[k2 % more], rest = Math.floor(k2 / more);
+    return { type: "l", edge: false, one: false, box: kind.endsWith("+box"), text: kind[0] === "t", units: rest % 2 ? "in" : "mm", gap: gapOf(Math.floor(rest / 2)) };
+  }
   const [type, flag] = TAG_KINDS[k % kinds].split("+");
   const rest = Math.floor(k / kinds);
   return { type, edge: flag === "edge", one: flag === "one", units: rest % 2 ? "in" : "mm", gap: gapOf(Math.floor(rest / 2)) };
@@ -474,7 +516,7 @@ export function readTag(ps) {
 export const checkOptions = (options = {}) => check({ ...DEFAULTS, ...options });
 /** The shapes of dimension d with checked options o (see checkOptions). */
 export const dimShapes = (o, d) => build(o, d).shapes;
-export { CAP, LINE };
+export { CAP, LINE, PAD };
 
 // The dimensions' groups, and the sheet around them and the part.
 function build_(o) {

@@ -71,6 +71,9 @@
   #seltools { position: absolute; display: flex; gap: 4px; padding: 3px; background: #fff; border: 1px solid #bbb; border-radius: 5px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
   #seltools button { padding: 2px 8px; font-size: 13px; }
   #seltools button.danger { color: #b00; }
+  #seltools button[aria-pressed=true] { background: #eaf2fd; border-color: #1a6be0; color: #124e9e; }
+  #boxWrap { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; cursor: pointer; }
+  #boxWrap[hidden] { display: none; }
   #editor { position: absolute; width: 280px; padding: 6px; background: #fff; border: 1px solid #1a6be0; border-radius: 5px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
   #editor textarea { width: 100%; font: 14px Arial, sans-serif; resize: vertical; }
   #editor p { margin: 4px 0 0; }
@@ -171,10 +174,13 @@
     <div id="empty"><p>Drop a saved <span class="appName">LightBurn</span> project here, or click Open.</p></div>
     <div id="seltools" hidden>
       <button id="selEdit" type="button" title="Change the text (Enter, or double-click the dimension)">Edit text</button>
+      <button id="selLeader" type="button" aria-pressed="false" hidden title="The note's leader (arrow) on or off">Leader</button>
+      <button id="selBox" type="button" aria-pressed="false" hidden title="A box round the note's text">Box</button>
       <button id="selDelete" class="danger" type="button" title="Remove this dimension (Delete)">Delete</button>
     </div>
     <div id="editor" hidden>
       <textarea id="editText" rows="2" spellcheck="false"></textarea>
+      <label id="boxWrap" hidden><input id="editBoxChk" type="checkbox"> Box round the text</label>
       <p id="editHint" class="hint"></p>
     </div>
     <div id="drop">Drop a .lbrn2 or .mage project here</div>

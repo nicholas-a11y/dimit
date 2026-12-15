@@ -21,13 +21,14 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
    - **Horizontal (H), Vertical (V), Aligned (A):** click two points, then click where the dimension line goes. All three clicks snap (see **Snaps** below), so you can line a dimension up with another feature.
    - **Diameter (D), Radius (R):** click a circle or round hole, then click where the label goes. A click outside the circle gives a leader with the text beside it. A click inside puts the dimension across the circle. On a circle too small for its arrows (under 2.5 arrow lengths across), one arrow points in at the edge from outside instead. Hold **Alt** while you click the label position (or while you drag it later) to swap: one arrow from outside on a large circle, two on a small one. The label position snaps too.
    - **Angle (G):** click two straight lines, then click where the arc goes. The side you click on picks which of the four angles is measured (for example 45° or its supplement, 135°). For an angle through three points, start with a click away from any straight line: the vertex, then a point on each side (all three snap), then the arc.
-   - **Leader (L):** click where the arrow points, then where the text goes, and type the note. **Shift+Enter** starts a new line; **Enter** finishes.
+   - **Note (L):** click where the arrow points, then where the text goes, and type the note. **Shift+Enter** starts a new line; **Enter** finishes. Hold **Alt** for the first click to place text alone, with no leader: the click is where the text starts. Tick **Box round the text** in the editor to draw a box fitted to the text; a leader then meets the side of the box.
    - **Overall size (O):** click a part. Its width and height are added (only the width for a horizontal line, only the height for a vertical one), offset from the part by **Overall offset**. Changing that field moves them, until you drag their line to a place of your own.
    - While you place a dimension it's shown faded, so you can see the result before the last click. Scroll to zoom and drag to pan. **Esc** cancels the current pick (press it again to go back to Select), **Ctrl+Z** undoes, **Ctrl+Y** redoes (on a Mac **⌘Z** and **⇧⌘Z**, and the page names the Mac keys there) and **F** fits the view.
 3. **Change a dimension in Select mode (S, or Esc).** Hover over a dimension and click it. Handles appear, with a small **Edit text / Delete** toolbar beside it:
    - Drag a handle to move it: the end points (they snap), the dimension line or arc, or the text. Text moved past the end of a dimension line takes the line with it.
    - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line; **Esc** cancels the edit.
    - **Delete** removes it (Ctrl+Z brings it back).
+   - A selected note also shows **Leader** and **Box**: they add or take away its leader and its box.
 4. **Hold Shift and click Send to LightBurn** (top right). Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed. In an ordinary browser the button reads **Download .lbrn2**: it saves the file, which you then import in LightBurn with Shift held.
    - **Send only adds.** It never changes or removes anything already in LightBurn: a dimension you change here arrives as a new copy, on top of the old one.
    - **With dimensions from the file,** Send leaves out the ones that are already in LightBurn and unchanged: only new and changed ones are sent. A dimension you changed or deleted here is still in LightBurn in its old form: the status bar says how many, so you can delete the old ones there (they're groups on the dimensions' layer). Changing the style counts as changing all of them.
@@ -83,19 +84,19 @@ Click **Title block** at the top. It turns the title block on and opens its pane
 | Text size | Height of the text (the font size) | 5 mm | 0.5–100 mm |
 | Decimals | Decimal places on lengths and angles | 1 | 0–4 |
 | Arrowhead | Arrow, dot, tick, short, open, thin, thinner or none (the picture beside it shows the choice) | arrow | |
-| Arrow length | Length of an arrowhead (or the size of a dot or tick) | 4.5 mm | 0–50 mm |
+| Arrow length | Length of an arrowhead (or the size of a dot or tick) | 3 mm | 0–50 mm |
 | Gap | Space between the part and the start of the extension lines | 2 mm | 0–50 mm |
 | Overshoot | How far extension lines go past the dimension line | 1.5 mm | 0–50 mm |
-| Overall offset | Distance of **Size** dimensions from the part; a Size dimension you've dragged keeps its place | 8 mm | 0–1000 mm |
+| Overall offset | Distance of **Size** dimensions from the part; a Size dimension you've dragged keeps its place | 5 mm | 0–1000 mm |
 
 The ranges are given in mm; in inches they're the same lengths. Every field applies to all the dimensions at once, and the page remembers them for next time.
 
 ## What it makes
 
 - Each dimension is a **group** of lines, arcs, closed arrowheads and editable text, so you can move or delete it as one in LightBurn.
-- **A tag in its Power Scale.** Each group's Power Scale (Shape Properties) is set just under 100%, between 99.0001 and 99.5742, and a sent title block's to 99.9999. That number is how the tool finds its dimensions again in a saved project: it says the kind of dimension, the units and the gap to the part, and the rest is read from the lines and the text. On a tool layer (T1, the default) Power Scale does nothing; on a cut or engrave layer it's less than 1% below full power. Leave it as it is if you want the dimensions to open as dimensions again; changing it turns that one back into plain drawing.
+- **A tag in its Power Scale.** Each group's Power Scale (Shape Properties) is set just under 100%, between 99.0001 and 99.7308, and a sent title block's to 99.9999. That number is how the tool finds its dimensions again in a saved project: it says the kind of dimension, the units and the gap to the part, and the rest is read from the lines and the text. On a tool layer (T1, the default) Power Scale does nothing; on a cut or engrave layer it's less than 1% below full power. Leave it as it is if you want the dimensions to open as dimensions again; changing it turns that one back into plain drawing.
 - **Layer:** T1 by default, so dimensions are never cut or engraved unless you enable that layer. Any C-layer or T2 can be chosen.
-- **Style:** text 5 mm Arial, 1 decimal, 4.5 mm arrows, a 2 mm gap to the part and 1.5 mm overshoot. All of these can be changed, and the page remembers your style.
+- **Style:** text 5 mm Arial, 1 decimal, 3 mm arrows, a 2 mm gap to the part and 1.5 mm overshoot. All of these can be changed, and the page remembers your style.
 - **Units:** mm or inches, numbers only (`80.0`, `Ø8.0`, `R6.0`, or `3.150`, `Ø0.315`, `R0.236`), and degrees for angles (`45.0°`). Choose with **Units** at the start of the style row. Switching converts the style's lengths (text size, arrow, gap, overshoot, offset) and sets 3 decimals for inches or 1 for mm. The drawing itself doesn't change: LightBurn files are always in mm.
   - The choice is remembered. A LightBurn project file doesn't say which units LightBurn shows, so on a first visit the tool starts in mm, unless the web tool entry's **User agent suffix** (Web Tools > Manage User Tools) contains `units=in`.
 

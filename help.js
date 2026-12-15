@@ -15,7 +15,7 @@ export const STEPS = [
   { title: "Click points", icons: [["end", 1], ["mid", 1], ["cen", 1]],
     text: "Points snap to the drawing where the red mark shows." },
   { title: "Place it", icons: ["a"],
-    text: "Click two points, then where the dimension goes. For a circle, click it, then the label." },
+    text: "Click two points, then where the dimension goes. For a circle, click it, then the label. For a note, hold Alt for text alone; tick Box for a box round it." },
   { title: "Change it", icons: ["s", "undo"],
     text: `Select a dimension to drag it. Double-click to edit its text. Delete removes it, ${KEYS.undo} undoes.` },
   { title: "Style", icons: ["layer", "font", "textSize", "arrow"],
