@@ -515,8 +515,9 @@ function toggleNote(key) {
   if (sel < 0 || dims[sel]?.type !== "l") return;
   const d = structuredClone(dims[sel]);
   if (key === "box") { if (d.box) delete d.box; else d.box = true; }
-  else if (d.p) delete d.p;
-  else { const h = read().textSize * UNITS[units]; d.p = [d.at[0] - 3 * h, d.at[1] - 3 * h]; }
+  // Leader off keeps the arrow point (pWas), so turning it back on puts it where it was.
+  else if (d.p) { d.pWas = d.p; delete d.p; }
+  else { const h = read().textSize * UNITS[units]; d.p = d.pWas ?? [d.at[0] - 3 * h, d.at[1] - 3 * h]; delete d.pWas; }
   commit(dims.map((x, j) => (j === sel ? d : x)));
 }
 $("selLeader").addEventListener("click", () => toggleNote("leader"));
@@ -1028,7 +1029,7 @@ let pageDims = new Map(); // page index -> { dims, history, future, fileDims } o
 // The dimensions read back from the file (this tool's, sent earlier) are already in LightBurn:
 // Send leaves them out unless they've changed. keys: each one as JSON; style: the style then.
 let fileDims = { keys: new Set(), style: "" };
-const dimKey = (d) => JSON.stringify(d);
+const dimKey = ({ pWas: _w, ...d }) => JSON.stringify(d);
 const styleKey = () => { const { dims: _d, tb: _t, ...st } = read(); return JSON.stringify(st); };
 
 // Take on the style of the dimensions read from a file (lengths in mm, as recognise() gives them).
