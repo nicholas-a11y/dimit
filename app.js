@@ -54,7 +54,7 @@ if (!ARROW_STYLES[form.elements.arrowStyle.value]) form.elements.arrowStyle.valu
 let units = form.elements.units.value;
 const LENGTHS = ["textSize", "arrow", "gap", "extend", "offset"];
 // Switching units converts the style's lengths, and suggests 3 decimals for inches, 1 for mm.
-// A field the user hasn't touched since keeps its exact length, so mm -> in -> mm gives 2.5 again.
+// A field the user hasn't touched since keeps its exact length, so mm -> in -> mm gives 4.5 again.
 const exact = {};
 function changeUnits(to) {
   for (const name of LENGTHS) {
@@ -139,8 +139,98 @@ const activeKinds = () => (snapsActive() ? SNAP_KINDS.filter((k) => snapOn[k]) :
 $("undo").title = `Undo (${KEYS.undo}); redo with ${KEYS.redo}`;
 $("snapbar").title = `Object snaps: what clicked points snap to. Hold ${KEYS.alt} to suspend them.`;
 // Pictures on the toolbars, the style fields and the panels.
-const ICON_SIZE = (e) => e.classList.contains("tool") ? 32 : e.classList.contains("fld") ? 22 : e.classList.contains("iconBtn") ? 20 : e.id === "send" ? 30 : 24;
+const ICON_SIZE = (e) => e.classList.contains("tool") ? 32 : e.classList.contains("fld") ? 22 : e.classList.contains("iconBtn") ? 20 : e.classList.contains("grip") ? 22 : e.id === "send" ? 30 : 24;
 for (const e of document.querySelectorAll("[data-icon]")) e.prepend(icon(e.dataset.icon, ICON_SIZE(e)));
+
+// ---------- the style bar: dragged by its grip, docked on any side or floating ----------
+
+// Each field's name, shown when the bar is a column (docked left or right, or floating).
+for (const f of form.querySelectorAll(".fld")) {
+  const c = f.querySelector("input, select");
+  const nm = document.createElement("span");
+  nm.className = "nm"; nm.textContent = c.getAttribute("aria-label");
+  f.firstElementChild.after(nm);
+}
+const BAR_KEY = "dimit-stylebar";
+const DOCKS = ["top", "bottom", "left", "right", "float"];
+const grip = $("optGrip"), dockHint = $("dockHint");
+let barAt = { dock: "top", x: 0, y: 0 };
+function keepOnScreen() {
+  if (barAt.dock !== "float") return;
+  const r = form.getBoundingClientRect();
+  barAt.x = Math.round(Math.max(4, Math.min(barAt.x, innerWidth - r.width - 4)));
+  barAt.y = Math.round(Math.max(4, Math.min(barAt.y, innerHeight - r.height - 4)));
+  form.style.left = barAt.x + "px"; form.style.top = barAt.y + "px";
+}
+function dockBar(dock, x = barAt.x, y = barAt.y, remember = true) {
+  barAt = { dock: DOCKS.includes(dock) ? dock : "top", x, y };
+  const main = document.querySelector("main");
+  if (barAt.dock === "top") $("tools").after(form);
+  else if (barAt.dock === "bottom") document.querySelector("footer").prepend(form);
+  else if (barAt.dock === "left") main.prepend(form);
+  else if (barAt.dock === "right") wrap.after(form);
+  else document.body.append(form);
+  for (const d of DOCKS) form.classList.toggle("dock-" + d, d === barAt.dock);
+  form.style.left = form.style.top = "";
+  keepOnScreen();
+  if (remember) try { localStorage.setItem(BAR_KEY, JSON.stringify(barAt)); } catch { /* not kept */ }
+}
+// Where a drop at (x, y) docks: near the top or bottom of the drawing area, near its left or right edge, or else floating.
+function dropTarget(x, y) {
+  const top = document.querySelector("header").getBoundingClientRect().bottom;
+  const bottom = document.querySelector("footer").getBoundingClientRect().top;
+  const EDGE = 56;
+  if (y < top + EDGE) return { dock: "top", rect: [0, top - 6, innerWidth, 44] };
+  if (y > bottom - EDGE) return { dock: "bottom", rect: [0, bottom - 38, innerWidth, 44] };
+  if (x < EDGE) return { dock: "left", rect: [0, top, 270, bottom - top] };
+  if (x > innerWidth - EDGE) return { dock: "right", rect: [innerWidth - 270, top, 270, bottom - top] };
+  return { dock: "float" };
+}
+let barDrag = null;
+grip.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  const r = form.getBoundingClientRect();
+  barDrag = { x0: e.clientX, y0: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moving: false };
+  e.preventDefault();
+});
+addEventListener("pointermove", (e) => {
+  if (!barDrag) return;
+  if (!barDrag.moving) {
+    if (Math.hypot(e.clientX - barDrag.x0, e.clientY - barDrag.y0) < 5) return;
+    barDrag.moving = true;
+    dockBar("float", 0, 0, false);
+    // Hold it by the grip: the grip sits at the top of the floating column.
+    const g = grip.getBoundingClientRect(), f = form.getBoundingClientRect();
+    barDrag.dx = g.left - f.left + g.width / 2; barDrag.dy = g.top - f.top + g.height / 2;
+    form.classList.add("dragging");
+  }
+  barAt.x = e.clientX - barDrag.dx; barAt.y = e.clientY - barDrag.dy;
+  form.style.left = barAt.x + "px"; form.style.top = barAt.y + "px";
+  const t = dropTarget(e.clientX, e.clientY);
+  dockHint.hidden = !t.rect;
+  if (t.rect) Object.assign(dockHint.style, { left: t.rect[0] + "px", top: t.rect[1] + "px", width: t.rect[2] + "px", height: t.rect[3] + "px" });
+});
+function endBarDrag(e) {
+  if (!barDrag) return;
+  const was = barDrag; barDrag = null;
+  if (!was.moving) return;
+  form.classList.remove("dragging");
+  dockHint.hidden = true;
+  dockBar(e.type === "pointercancel" ? "top" : dropTarget(e.clientX, e.clientY).dock);
+}
+addEventListener("pointerup", endBarDrag);
+addEventListener("pointercancel", endBarDrag);
+grip.addEventListener("dblclick", () => dockBar("top"));
+grip.addEventListener("keydown", (e) => {
+  const d = { ArrowUp: "top", ArrowDown: "bottom", ArrowLeft: "left", ArrowRight: "right" }[e.key];
+  if (d) { e.preventDefault(); dockBar(d); grip.focus(); }
+});
+addEventListener("resize", keepOnScreen);
+{
+  let st = {};
+  try { st = JSON.parse(localStorage.getItem(BAR_KEY) ?? "{}"); } catch { /* start on top */ }
+  if (st.dock && st.dock !== "top") dockBar(st.dock, Number(st.x) || 0, Number(st.y) || 0, false);
+}
 
 // ---------- state ----------
 

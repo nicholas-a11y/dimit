@@ -11,6 +11,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
 - **Top row:** Open and Page on the left; **Title block**, **PDF**, **Send** and **Help** on the right.
 - **Second row:** the dimension tools, **Undo** (while you're placing a dimension it takes back the last click), **Clear** (removes every dimension, after asking) and **Fit** (F).
 - **Third row: the dimension style.** Units, layer, font, text size, decimals, arrow length, gap to the part, line overshoot and the offset of Overall size, in the chosen units, and the arrowhead: arrow, dot, tick, short, open, thin or thinner arrow, or none (for every dimension and leader; the arrow length sets the size of a dot or tick, and only arrows turn to point in from outside when a dimension is too short for them). Hover a field for its name. The part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default); the swatch beside Layer shows the dimensions' colour. The limits and the rest of the detail are under **The style row** below.
+  - **Move it:** drag the six dots at its left end. Drop it at the top or bottom of the drawing for a row, at the left or right edge for a column with each field's name, or anywhere else to let it float; a blue outline shows where it will dock. Double-click the dots to put it back on top. With the dots focused (Tab), the arrow keys dock it to that side. Its place is remembered.
 - **Help** shows the steps as picture cards. **Open in its own window** shows the same steps on a page of their own (`help.html`).
 
 1. In LightBurn, save the project. Drop the `.lbrn2` file anywhere on the tool, or click **Open**. The file's name shows in the browser tab. MillMage projects (`.mage`) open too. The page starts empty; to try it without a project, use **Click here to load a demo project** at the bottom of Help (or open the page with `#demo` at the end of its address).
@@ -76,10 +77,10 @@ Click **Title block** at the top. It turns the title block on and opens its pane
 | Units | mm or inches for the numbers on the dimensions and for the lengths on this row (see **Units** below) | mm | |
 | Layer | The layer the dimensions (and a sent title block) go on: T1, T2 or C00–C29. The swatch shows its LightBurn colour. | T1 | |
 | Font | Any font name. LightBurn uses it if it's installed; otherwise LightBurn's default font. The PDF always uses Helvetica. | Arial | |
-| Text size | Height of the text (the font size) | 3 mm | 0.5–100 mm |
+| Text size | Height of the text (the font size) | 5 mm | 0.5–100 mm |
 | Decimals | Decimal places on lengths and angles | 1 | 0–4 |
 | Arrowhead | Arrow, dot, tick, short, open, thin, thinner or none (the picture beside it shows the choice) | arrow | |
-| Arrow length | Length of an arrowhead (or the size of a dot or tick) | 2.5 mm | 0–50 mm |
+| Arrow length | Length of an arrowhead (or the size of a dot or tick) | 4.5 mm | 0–50 mm |
 | Gap | Space between the part and the start of the extension lines | 2 mm | 0–50 mm |
 | Overshoot | How far extension lines go past the dimension line | 1.5 mm | 0–50 mm |
 | Overall offset | Distance of **Size** dimensions from the part; a Size dimension you've dragged keeps its place | 8 mm | 0–1000 mm |
@@ -90,7 +91,7 @@ The ranges are given in mm; in inches they're the same lengths. Every field appl
 
 - Each dimension is a **group** of lines, arcs, closed arrowheads and editable text, so you can move or delete it as one in LightBurn.
 - **Layer:** T1 by default, so dimensions are never cut or engraved unless you enable that layer. Any C-layer or T2 can be chosen.
-- **Style:** text 3 mm Arial, 1 decimal, 2.5 mm arrows, a 2 mm gap to the part and 1.5 mm overshoot. All of these can be changed, and the page remembers your style.
+- **Style:** text 5 mm Arial, 1 decimal, 4.5 mm arrows, a 2 mm gap to the part and 1.5 mm overshoot. All of these can be changed, and the page remembers your style.
 - **Units:** mm or inches, numbers only (`80.0`, `Ø8.0`, `R6.0`, or `3.150`, `Ø0.315`, `R0.236`), and degrees for angles (`45.0°`). Choose with **Units** at the start of the style row. Switching converts the style's lengths (text size, arrow, gap, overshoot, offset) and sets 3 decimals for inches or 1 for mm. The drawing itself doesn't change: LightBurn files are always in mm.
   - The choice is remembered. A LightBurn project file doesn't say which units LightBurn shows, so on a first visit the tool starts in mm, unless the web tool entry's **User agent suffix** (Web Tools > Manage User Tools) contains `units=in`.
 

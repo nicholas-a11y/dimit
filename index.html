@@ -39,6 +39,30 @@
   .fld select#arrowStyle { width: 116px; }
   .unit { color: #7b8794; font-size: 12px; }
   .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); flex: none; }
+  #options { display: flex; flex-wrap: wrap; align-items: center; background: #fafafa; }
+  #options .sep.short { height: 26px; }
+  .grip { width: 12px; height: 30px; margin-right: 2px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: #3e4c59; cursor: grab;
+    display: inline-flex; align-items: center; justify-content: center; overflow: visible; touch-action: none; flex: none; }
+  .grip svg { flex: none; }
+  .grip:hover, .grip:focus-visible { background: #e9edf2; color: #1f2933; }
+  .fld .nm { display: none; }
+  /* Docked at the bottom: a row above the snaps. */
+  #options.dock-bottom { padding: 0 0 4px; margin-bottom: 4px; border-bottom: 1px solid #e4e4e4; }
+  /* Docked left or right, or floating: a column, each field with its name. */
+  #options.dock-left, #options.dock-right, #options.dock-float { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 2px; width: 270px; padding: 4px 10px 10px; overflow-y: auto; }
+  #options.dock-left { border-right: 1px solid #ccc; flex: none; }
+  #options.dock-right { border-left: 1px solid #ccc; flex: none; }
+  #options.dock-float { position: fixed; z-index: 20; max-height: calc(100vh - 16px); border: 1px solid #c9d1da; border-radius: 10px; box-shadow: 0 8px 28px rgba(31,41,51,.22); }
+  #options:is(.dock-left, .dock-right, .dock-float) .grip { width: 100%; height: 12px; margin: 0 0 4px; }
+  #options:is(.dock-left, .dock-right, .dock-float) .grip svg { transform: rotate(90deg); }
+  #options:is(.dock-left, .dock-right, .dock-float) .sep { width: auto; height: 1px; margin: 4px 0; }
+  #options:is(.dock-left, .dock-right, .dock-float) .fld .nm { display: block; flex: 1; font-size: 12.5px; color: #3e4c59; white-space: nowrap; }
+  #options:is(.dock-left, .dock-right, .dock-float) .fld :is(input, select) { width: 128px !important; flex: none; }
+  #options:is(.dock-left, .dock-right, .dock-float) .unit { margin-top: 4px; }
+  #options:is(.dock-left, .dock-right, .dock-float) .unit::before { content: "Lengths in "; }
+  #options.dragging { opacity: .85; cursor: grabbing; }
+  #options.dragging .grip { cursor: grabbing; }
+  #dockHint { position: fixed; z-index: 19; background: rgba(26,107,224,.16); border: 2px dashed #1a6be0; border-radius: 6px; pointer-events: none; }
   main { display: flex; min-height: 0; }
   #canvasWrap { flex: 1; position: relative; overflow: hidden; background: #fff; }
   #canvas { width: 100%; height: 100%; display: block; cursor: crosshair; user-select: none; }
@@ -123,10 +147,11 @@
     <button id="fit" class="tool" data-icon="fit" type="button" title="Fit the drawing to the window (F)"><span class="lb">Fit</span></button>
   </div>
   <form id="options" class="bar" autocomplete="off" aria-label="Dimension style">
+    <button id="optGrip" class="grip" data-icon="grip" type="button" title="Drag to move the style bar: drop it on any side, or anywhere to let it float. Double-click to put it back on top."></button>
     <label class="fld" data-icon="units" title="Units of the measurements and of the lengths on this row (the drawing itself is unchanged)"><select id="units" name="units" aria-label="Units"><option value="mm">mm</option><option value="in">inches</option></select></label>
     <label class="fld" data-icon="layer" title="Layer the dimensions go on"><span id="layerSwatch" class="swatch"></span><select id="layer" name="layer" aria-label="Layer"></select></label>
     <label class="fld" data-icon="font" title="Font"><input id="font" name="font" aria-label="Font"></label>
-    <span class="sep" style="height: 26px"></span>
+    <span class="sep short"></span>
     <label class="fld" data-icon="textSize" title="Text size"><input id="textSize" name="textSize" type="number" min="0" step="any" aria-label="Text size"></label>
     <label class="fld" data-icon="decimals" title="Decimal places"><input id="decimals" name="decimals" type="number" min="0" max="4" step="1" aria-label="Decimal places"></label>
     <label class="fld" title="Arrowhead"><span id="arrowPic"></span><select id="arrowStyle" name="arrowStyle" aria-label="Arrowhead"></select></label>
@@ -190,5 +215,6 @@
   <p style="margin: 8px 0 0"><a href="./#demo" id="demoLink">Click here to load a demo project.</a></p>
   <p class="hint" style="margin: 6px 0 0">Advanced: every option in detail is in the <a href="https://github.com/nicholas-a11y/dimit#readme" target="_blank" rel="noopener">guide on GitHub ↗</a>.</p>
 </dialog>
+<div id="dockHint" hidden></div>
 <script type="module" src="app.js"></script>
 </html>

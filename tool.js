@@ -70,10 +70,10 @@ export const UNITS = { mm: 1, in: 25.4 };
 export const DEFAULTS = {
   units: "mm",
   layer: 30,        // T1: never cut or engraved unless the user enables it
-  textSize: 3,      // mm (font size, as LightBurn's H)
+  textSize: 5,      // mm (font size, as LightBurn's H)
   decimals: 1,
   font: "Arial",
-  arrow: 2.5,       // arrowhead length, mm (the size of a dot or tick)
+  arrow: 4.5,       // arrowhead length, mm (the size of a dot or tick)
   arrowStyle: "arrow", // one of ARROW_STYLES
   gap: 2,           // gap between the part and an extension line, mm
   extend: 1.5,      // how far extension lines run past the dimension line, mm
