@@ -15,6 +15,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
 - **Help** shows the steps as picture cards. **Open in its own window** shows the same steps on a page of their own (`help.html`).
 
 1. In LightBurn, save the project. Drop the `.lbrn2` file anywhere on the tool, or click **Open**. The file's name shows in the browser tab. MillMage projects (`.mage`) open too. The page starts empty; to try it without a project, use **Click here to load a demo project** at the bottom of Help (or open the page with `#demo` at the end of its address).
+   - **Dimensions sent earlier come back.** If the project has dimensions this tool sent before (and you saved it in LightBurn since), they open as dimensions again, not as part of the drawing: select, drag and edit them as if you'd just made them. The style row takes on their style. A dimension you changed in LightBurn since (moved one line of it, ungrouped it, edited its text there) can't be read back exactly, so it shows as drawing, and the status bar says how many.
    - **Pages (LightBurn 2.2):** the tool shows one page at a time, starting with the page that was showing when you saved. Choose another from **Page** at the top; each page keeps its own dimensions (and undo), and Send and Save PDF use only the page showing. To keep the dimensions off your working page, duplicate the page in LightBurn, save, and dimension the copy. Before you send, show that page in LightBurn: the dimensions land on the page you're looking at.
 2. Pick a dimension type, then click on the drawing:
    - **Horizontal (H), Vertical (V), Aligned (A):** click two points, then click where the dimension line goes. All three clicks snap (see **Snaps** below), so you can line a dimension up with another feature.
@@ -28,6 +29,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
    - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line; **Esc** cancels the edit.
    - **Delete** removes it (Ctrl+Z brings it back).
 4. **Hold Shift and click Send to LightBurn** (top right). Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed. In an ordinary browser the button reads **Download .lbrn2**: it saves the file, which you then import in LightBurn with Shift held.
+   - **With dimensions from the file,** Send leaves out the ones that are already in LightBurn and unchanged: only new and changed ones are sent. A dimension you changed or deleted here is still in LightBurn in its old form: the status bar says how many, so you can delete the old ones there (they're groups on the dimensions' layer). Changing the style counts as changing all of them.
 5. **PDF** saves a drawing to print or send: the part, its dimensions and, if Title block is on, the title block, at the largest standard scale that fits the page. Hover the button to see the page and scale. Without it, the drawing goes inside a plain frame on the paper size chosen in the Title block panel (A4 by default), turned whichever way gives the larger scale. It's saved through a Save dialog where the browser has one (LightBurn, Chrome, Edge); otherwise it's downloaded.
 
 ### Snaps
@@ -90,6 +92,7 @@ The ranges are given in mm; in inches they're the same lengths. Every field appl
 ## What it makes
 
 - Each dimension is a **group** of lines, arcs, closed arrowheads and editable text, so you can move or delete it as one in LightBurn.
+- **A tag in its Power Scale.** Each group's Power Scale (Shape Properties) is set just under 100%, between 99.0001 and 99.5742, and a sent title block's to 99.9999. That number is how the tool finds its dimensions again in a saved project: it says the kind of dimension, the units and the gap to the part, and the rest is read from the lines and the text. On a tool layer (T1, the default) Power Scale does nothing; on a cut or engrave layer it's less than 1% below full power. Leave it as it is if you want the dimensions to open as dimensions again; changing it turns that one back into plain drawing.
 - **Layer:** T1 by default, so dimensions are never cut or engraved unless you enable that layer. Any C-layer or T2 can be chosen.
 - **Style:** text 5 mm Arial, 1 decimal, 4.5 mm arrows, a 2 mm gap to the part and 1.5 mm overshoot. All of these can be changed, and the page remembers your style.
 - **Units:** mm or inches, numbers only (`80.0`, `Ø8.0`, `R6.0`, or `3.150`, `Ø0.315`, `R0.236`), and degrees for angles (`45.0°`). Choose with **Units** at the start of the style row. Switching converts the style's lengths (text size, arrow, gap, overshoot, offset) and sets 3 decimals for inches or 1 for mm. The drawing itself doesn't change: LightBurn files are always in mm.
@@ -101,6 +104,7 @@ The ranges are given in mm; in inches they're the same lengths. Every field appl
 | --- | --- |
 | `index.html`, `app.js` | The page: loading, drawing, the snap bar, picking, hand-off. |
 | `read.js` | Reads one page of a saved `.lbrn2` or MillMage `.mage` (by default the page that was showing; `pages` lists them) into geometry in project coordinates: rects, ellipses, polygons, stars, paths (lines, Beziers, shared lists), groups, text outlines and bitmap frames. Finds snap points, circles and arcs; `findSnap` picks the object snap under the pointer. Also reads the project's notes, material height and Material Library links (`info`). |
+| `recognise.js` | Finds the dimensions this tool sent in a saved project (by the tag in their groups' Power Scale), reads each one back from its lines and text, and keeps it only if drawing it again gives the same group within 0.01 mm. |
 | `tool.js` | Turns the list of dimensions (the hidden `dims` field) into the `.lbrn2` file (`makeFile`), and gives each dimension's handles (`grips`, `moveGrip`). |
 | `print.js` | The PDF sheet: places the part, the dimensions, the frame, the title block and the logo on the page at the sheet's scale. |
 | `pdf.js` | A small vector PDF writer (one page; lines, Beziers, Helvetica text, JPEG images; no dependencies). |
@@ -126,6 +130,8 @@ The page can't tell which program it's running in, so the wording follows the pr
 
 ## Not yet
 
+- Dimensions sent by versions of this tool from before the tag (December 2026) open as plain drawing.
+- Reading dimensions back from a MillMage project (`.mage`) hasn't been tried yet; they may open as plain drawing there.
 - Arc length, ordinate and rotated dimensions; centre marks.
 - Leaders with more than one bend.
 - Tolerances, prefixes and suffixes as a style (use the text, e.g. `<> ±0.1`).

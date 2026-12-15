@@ -1,0 +1,349 @@
+// Reads back the dimensions this tool sent to LightBurn, from a saved project, so they can be
+// selected and edited again. No DOM, so it also runs in Node.
+//
+//   const r = recognise(drawing, options);   // drawing from readDrawing(), options as the form's
+//   r.dims     the dimensions found, in tool.js's format
+//   r.style    { units, gap, textSize, font, layer, arrowStyle, arrow, extend, decimals } as read
+//              from them (lengths in mm; a field is missing when no dimension showed it)
+//   r.items    indexes of drawing.items that are these dimensions (and a sent title block): leave
+//              them out of the part's drawing
+//   r.failed   tagged groups that no longer match a dimension (changed in LightBurn): left as drawing
+//
+// Each dimension's group carries a tag in its Power Scale (tool.js tagFor): the kind, the units and
+// the gap to the part. The rest is read from its lines and text, in the order tool.js draws them:
+// for each kind, which shapes come first, then the arrowheads, then the text. A group only counts
+// when drawing the dimension read from it gives the group again, shape for shape, within 0.01 mm.
+
+import { DEFAULTS, UNITS, ARROW_STYLES, checkOptions, dimShapes, readTag, gapCode, value } from "./tool.js";
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+const mulv = (a, k) => [a[0] * k, a[1] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+const len = (a) => Math.hypot(a[0], a[1]);
+const unit = (a) => { const l = len(a); return l ? [a[0] / l, a[1] / l] : [1, 0]; };
+const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+const near = (a, b, tol = TOL) => len(sub(a, b)) <= tol;
+const polar = (c, r, a) => [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
+const norm = (a) => { a %= 2 * Math.PI; if (a <= -Math.PI) a += 2 * Math.PI; else if (a > Math.PI) a -= 2 * Math.PI; return a; };
+const TOL = 0.01; // mm
+
+// ---------- the shapes of a group, by what they look like ----------
+
+// A path member -> { kind, pts } with kind line2 (one line), open3 (two lines), closed3 (a
+// triangle), dot (a closed circle of Beziers), arc (open Beziers), or other.
+function shapeOf(m) {
+  const s = m.segs, n = s.length;
+  if (!n) return { kind: "other" };
+  const lines = s.every((g) => !g.c0), closed = near(s[0].a, s[n - 1].b, 1e-6);
+  const joined = s.every((g, i) => i === 0 || near(s[i - 1].b, g.a, 1e-6));
+  if (!joined) return { kind: "other" };
+  const pts = [s[0].a, ...s.map((g) => g.b)];
+  if (lines && n === 1) return { kind: "line2", pts };
+  if (lines && n === 2 && !closed) return { kind: "open3", pts };
+  if (lines && n === 3 && closed) return { kind: "closed3", pts: pts.slice(0, 3) };
+  if (!lines && closed && s.every((g) => g.c0)) return { kind: "dot", pts };
+  if (!lines && !closed && s.every((g) => g.c0)) return { kind: "arc", pts, segs: s };
+  return { kind: "other" };
+}
+
+// An arrowhead -> { style, L, tip } (L its size in mm), or null. A line can only be a tick.
+function headOf(sh) {
+  if (sh.kind === "closed3") {
+    const v = sh.pts;
+    let best = null;
+    for (let i = 0; i < 3; i++) { // the base is the side opposite the tip: the shortest side
+      const a = v[(i + 1) % 3], b = v[(i + 2) % 3], base = len(sub(a, b));
+      if (!best || base < best.base) best = { tip: v[i], base, length: len(sub(v[i], mid(a, b))) };
+    }
+    const ratio = best.base / 2 / best.length;
+    let style = null, err = Infinity;
+    for (const s of ["arrow", "short", "thin", "thinner"]) {
+      const [, l, h] = ARROW_STYLES[s], e = Math.abs(ratio - h / l) / (h / l);
+      if (e < err) { err = e; style = s; }
+    }
+    if (err > 0.05) return null;
+    return { style, L: best.length / ARROW_STYLES[style][1], tip: best.tip };
+  }
+  if (sh.kind === "open3") {
+    const [a, tip, b] = sh.pts, [, l, h] = ARROW_STYLES.open;
+    const length = len(sub(tip, mid(a, b)));
+    if (length < 1e-9 || Math.abs(len(sub(a, b)) / 2 / length - h / l) > 0.05 * (h / l)) return null;
+    return { style: "open", L: length / l, tip };
+  }
+  if (sh.kind === "dot") {
+    const ends = sh.pts.slice(0, -1), c = mulv(ends.reduce(add, [0, 0]), 1 / ends.length);
+    return { style: "dot", L: 5 * len(sub(ends[0], c)), tip: c };
+  }
+  if (sh.kind === "line2") return { style: "tick", L: len(sub(sh.pts[1], sh.pts[0])), tip: mid(sh.pts[0], sh.pts[1]) };
+  return null;
+}
+
+// The two ends of an open3 polyline [start, at, shoulder]: the shoulder is the horizontal one,
+// one text size long. Returns the possible [start, shoulder] pairs.
+function leaderEnds(pts, h) {
+  const [a, b, c] = pts, isShoulder = (e) => Math.abs(e[1] - b[1]) < 1e-4 && Math.abs(Math.abs(e[0] - b[0]) - h) < 1e-3;
+  const out = [];
+  if (isShoulder(c)) out.push([a, c]);
+  if (isShoulder(a)) out.push([c, a]);
+  return out;
+}
+
+// The circle through three points, or null.
+function circleThrough(p, q, r) {
+  const d = 2 * (p[0] * (q[1] - r[1]) + q[0] * (r[1] - p[1]) + r[0] * (p[1] - q[1]));
+  if (Math.abs(d) < 1e-12) return null;
+  const s = (a) => a[0] * a[0] + a[1] * a[1];
+  const c = [(s(p) * (q[1] - r[1]) + s(q) * (r[1] - p[1]) + s(r) * (p[1] - q[1])) / d, (s(p) * (r[0] - q[0]) + s(q) * (p[0] - r[0]) + s(r) * (q[0] - p[0])) / d];
+  return { c, r: len(sub(p, c)) };
+}
+const bez = (g, t) => {
+  const u = 1 - t;
+  return [0, 1].map((k) => u * u * u * g.a[k] + 3 * u * u * t * g.c0[k] + 3 * u * t * t * g.c1[k] + t * t * t * g.b[k]);
+};
+
+// ---------- the dimension read from a group: candidates per kind ----------
+
+// pre: the shapes before the arrowheads; tips: the arrowheads' tips in drawing order.
+function linearCandidates(tag, pre, tips, S, offset) {
+  if (!pre.length || pre.some((p) => p.kind !== "line2")) return [];
+  const [D0, D1] = pre[pre.length - 1].pts, dl = unit(sub(D1, D0));
+  const exts = pre.slice(0, -1);
+  if (exts.length > 2) return [];
+  const foot = (p) => add(D0, mulv(dl, dot(sub(p, D0), dl)));
+  const ext = exts.map(({ pts: [a, b] }) => {
+    const da = len(sub(a, foot(a))), db = len(sub(b, foot(b)));
+    const [E, St] = da < db ? [a, b] : [b, a]; // E: the end past the dimension line
+    const F = foot(E);
+    return { F, p: sub(St, mulv(unit(sub(E, St)), tag.gap)), extend: len(sub(E, F)) };
+  });
+  const orders = [];
+  if (tips.length === 2) orders.push([tips[0], tips[1]]);
+  else if (ext.length === 2) orders.push([ext[0].F, ext[1].F]);
+  else orders.push([D0, D1], [D1, D0]);
+  return orders.map(([q1, q2]) => {
+    const ps = [q1, q2];
+    for (const e of ext) { const i = len(sub(e.F, q1)) <= len(sub(e.F, q2)) ? 0 : 1; ps[i] = e.p; }
+    const at = mid(q1, q2), d = { type: tag.type, p1: ps[0], p2: ps[1], at, extend: ext[0]?.extend };
+    if (tag.edge) d.edge = (tag.type === "h" ? at[1] : at[0]) + offset;
+    return d;
+  });
+}
+
+function circularCandidates(tag, pre, tips, S, circles, text) {
+  if (pre.length !== 1) return [];
+  const P = pre[0], out = [];
+  const one = tag.one ? { one: true } : {};
+  const add_ = (c, r, at) => { if (r > 1e-6 && at) out.push({ type: tag.type, c, r, at, ...one }); };
+  // the radius the text shows (Ø16.00 -> 8), for when the circle itself isn't in the drawing
+  const shown = new RegExp(`${tag.type === "d" ? "Ø" : "R"}(\\d+(?:\\.\\d+)?)`).exec(text.str);
+  const rText = shown ? Number(shown[1]) * UNITS[tag.units] / (tag.type === "d" ? 2 : 1) : null;
+  if (P.kind === "open3") { // outside: leader to `at`, then the shoulder
+    for (const [S0] of leaderEnds(P.pts, S.textSize)) {
+      const at = P.pts[1], w = unit(sub(at, S0));
+      if (tips.length === 2) add_(mid(tips[0], tips[1]), len(sub(tips[0], tips[1])) / 2, at);
+      if (tips.length && tag.type === "r") add_(S0, len(sub(tips[0], S0)), at);
+      if (rText) {
+        add_(sub(S0, mulv(w, rText)), rText, at); // the start is on the circle: one arrow in from outside
+        add_(tag.type === "d" ? add(S0, mulv(w, rText)) : S0, rText, at); // from the far edge (diameter) or the centre (radius)
+      }
+      for (const C of circles) { // the start is on the circle (diameter, or one arrow from outside) or its centre (radius)
+        if (Math.abs(len(sub(S0, C.c)) - C.r) < TOL || near(S0, C.c)) add_(C.c, C.r, at);
+      }
+    }
+  } else if (P.kind === "line2") { // inside: across the circle (diameter) or from its centre (radius)
+    const [L0, L1] = P.pts;
+    if (tag.type === "d") {
+      const c = mid(L0, L1), r = tips.length === 2 ? len(sub(tips[0], tips[1])) / 2 : len(sub(L1, L0)) / 2;
+      const edge = tips[0] ?? L1;
+      add_(c, r, add(c, mulv(unit(sub(edge, c)), r / 2)));
+    } else {
+      for (const [c, e] of [[L0, L1], [L1, L0]]) {
+        const edge = tips[0] ?? e, r = len(sub(edge, c));
+        add_(c, r, add(c, mulv(unit(sub(edge, c)), r / 2)));
+      }
+    }
+  }
+  return out;
+}
+
+function angularCandidates(tag, pre, tips, S) {
+  const arcSh = pre[pre.length - 1];
+  if (!arcSh || arcSh.kind !== "arc") return [];
+  const exts = pre.slice(0, -1);
+  if (exts.length > 2 || exts.some((p) => p.kind !== "line2")) return [];
+  const g0 = arcSh.segs[0], start = g0.a, end = arcSh.segs[arcSh.segs.length - 1].b;
+  const circ = circleThrough(start, bez(g0, 0.5), end) ?? circleThrough(start, bez(g0, 0.5), g0.b);
+  if (!circ) return [];
+  const { c, r: R } = circ;
+  const [e1, e2] = tips.length === 2 ? tips : [start, end];
+  const a1 = Math.atan2(e1[1] - c[1], e1[0] - c[0]), a2 = Math.atan2(e2[1] - c[1], e2[0] - c[0]);
+  const sweep = norm(a2 - a1), at = polar(c, R, a1 + sweep / 2);
+  // Each side's line, along the ray from the vertex, as long as its extension line says: a list of
+  // [line, overshoot] readings (an extension line that ends on the arc can point either way).
+  const lineFor = (s) => {
+    for (const { pts: [a, b] } of exts) {
+      if (Math.abs(cross(unit(sub(b, a)), s)) > 1e-4 || Math.abs(cross(sub(a, c), s)) > TOL) continue;
+      const ta = dot(sub(a, c), s), tb = dot(sub(b, c), s), lo = Math.min(ta, tb), hi = Math.max(ta, tb);
+      const ways = [];
+      if (hi >= R - 1e-6) { // outwards, from the line's end (or the vertex) past the arc
+        ways.push([lo < 1e-6 ? [sub(c, s), c] : [c, add(c, mulv(s, lo - tag.gap))], hi - R]);
+      }
+      if (lo <= R + 1e-6) { // inwards, from the line's start back to the arc (or the vertex)
+        const tmin = hi + tag.gap;
+        ways.push([[add(c, mulv(s, tmin)), add(c, mulv(s, tmin + 1))], lo > 1e-6 ? R - lo : undefined]);
+      }
+      return ways;
+    }
+    return [[[c, add(c, mulv(s, R))], undefined]]; // the arc meets the line itself: no extension line
+  };
+  const out = [];
+  for (const [l1, x1] of lineFor(unit(sub(e1, c)))) for (const [l2, x2] of lineFor(unit(sub(e2, c)))) {
+    if (x1 !== undefined && x2 !== undefined && Math.abs(x1 - x2) > 1e-4) continue; // one overshoot for both
+    const extend = x1 ?? x2;
+    out.push({ type: "g", l1, l2, at, extend }, { type: "g", l1: l2, l2: l1, at, extend });
+  }
+  return out;
+}
+
+function leaderCandidates(tag, pre, tips, S, text) {
+  if (pre.length !== 1 || pre[0].kind !== "open3") return [];
+  return leaderEnds(pre[0].pts, S.textSize).map(([p]) => ({ type: "l", p, at: pre[0].pts[1], txt: text.str }));
+}
+
+// ---------- checking a candidate: draw it and compare ----------
+
+const ALIGN_H = { left: 0, center: 1, right: 2 }, ALIGN_V = { top: 0, middle: 1, baseline: 2 };
+const apply = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
+// A drawn shape (lib model) in the form readDrawing gives a group's members.
+function asMember(s) {
+  if (s.type === "Text") {
+    return { type: "Text", str: s.text, size: s.size, font: s.font ?? "", ah: ALIGN_H[s.alignH ?? "left"], av: ALIGN_V[s.alignV ?? "baseline"], m: s.transform };
+  }
+  const t = s.transform ?? [1, 0, 0, 1, 0, 0], P = (v) => apply(t, [v.x, v.y]);
+  return {
+    type: "Path",
+    segs: s.segments.map((g) => {
+      const a = s.vertices[g.from], b = s.vertices[g.to], seg = { a: P(a), b: P(b) };
+      if (g.kind === "bezier") { seg.c0 = P(a.c0 ?? a); seg.c1 = P(b.c1 ?? b); }
+      return seg;
+    }),
+  };
+}
+const sameSeg = (x, y) =>
+  !!x.c0 === !!y.c0 && (
+    (near(x.a, y.a) && near(x.b, y.b) && (!x.c0 || (near(x.c0, y.c0) && near(x.c1, y.c1)))) ||
+    (near(x.a, y.b) && near(x.b, y.a) && (!x.c0 || (near(x.c0, y.c1) && near(x.c1, y.c0)))));
+function sameMember(x, y) {
+  if (x.type !== y.type) return false;
+  if (x.type === "Text") {
+    return x.str === y.str && Math.abs(x.size - y.size) < 1e-3 && x.font.toLowerCase() === y.font.toLowerCase() && x.ah === y.ah && x.av === y.av
+      && x.m.slice(0, 4).every((v, i) => Math.abs(v - y.m[i]) < 1e-4) && near(x.m.slice(4), y.m.slice(4));
+  }
+  if (x.segs.length !== y.segs.length) return false;
+  const used = new Set();
+  return x.segs.every((s) => { const j = y.segs.findIndex((t, k) => !used.has(k) && sameSeg(s, t)); if (j < 0) return false; used.add(j); return true; });
+}
+function sameGroup(drawn, members) {
+  if (drawn.length !== members.length) return false;
+  const used = new Set();
+  return drawn.every((s) => { const j = members.findIndex((m, k) => !used.has(k) && sameMember(s, m)); if (j < 0) return false; used.add(j); return true; });
+}
+
+// The text: the measurement (at some number of decimals), text with the measurement in it (<>), or
+// text of its own. Returns { txt, decimals } (decimals undefined when the text doesn't show it).
+function textOf(d, str, units) {
+  if (d.type === "l") return { txt: str };
+  for (let n = 0; n <= 4; n++) if (str === value(d, n, units)) return { decimals: n };
+  for (let n = 4; n >= 0; n--) { const v = value(d, n, units); if (str.includes(v)) return { txt: str.replaceAll(v, "<>"), decimals: n }; }
+  return { txt: str };
+}
+
+// ---------- the whole project ----------
+
+export function recognise(drawing, options = {}) {
+  const result = { dims: [], style: {}, items: new Set(), failed: 0 };
+  const units0 = UNITS[options.units ?? DEFAULTS.units] ? options.units ?? DEFAULTS.units : "mm";
+  let cur;
+  try { cur = checkOptions({ ...options, dims: "[]" }); } catch { cur = checkOptions({ dims: "[]" }); }
+  const offset = Number(options.offset ?? DEFAULTS.offset) * UNITS[units0];
+  const circles = drawing.items.flatMap((i) => i.circles ?? []);
+
+  for (const g of drawing.tagged ?? []) {
+    const tag = readTag(g.powerScale);
+    if (!tag) continue; // a Power Scale someone set: ordinary drawing
+    if (tag.sheet) { result.items.add(g.index); continue; }
+    // the tag keeps the gap to 0.1 mm; the page's own gap, if it rounds the same, is the exact one
+    if (gapCode(cur.gap) === gapCode(tag.gap)) tag.gap = cur.gap;
+    const found = readOne(g, tag);
+    if (found) { result.dims.push(found.d); result.items.add(g.index); for (const [k, v] of Object.entries(found.S)) if (v !== undefined) result.style[k] ??= v; }
+    else result.failed++;
+  }
+  return result;
+
+  function readOne(g, tag) {
+    const ms = g.members, text = ms[ms.length - 1];
+    if (!text || text.type !== "Text" || ms.slice(0, -1).some((m) => m.type !== "Path")) return null;
+    const layer = text.layer;
+    if (ms.some((m) => m.layer !== layer)) return null;
+    const shapes = ms.slice(0, -1).map(shapeOf);
+    const counts = { h: [2, 0], v: [2, 0], a: [2, 0], d: [2, 1, 0], r: [2, 1, 0], g: [2, 0], l: [1, 0] }[tag.type];
+    for (const k of counts) {
+      if (k > shapes.length) continue;
+      const heads = shapes.slice(shapes.length - k).map(headOf);
+      if (heads.some((h) => !h) || heads.some((h) => h.style !== heads[0]?.style || Math.abs(h.L - heads[0].L) > 1e-3)) continue;
+      const pre = shapes.slice(0, shapes.length - k), tips = heads.map((h) => h.tip);
+      const S = { units: tag.units, gap: tag.gap, textSize: text.size, font: text.font, layer, arrowStyle: k ? heads[0].style : "none", arrow: k ? heads[0].L : undefined };
+      const cands = tag.type === "l" ? leaderCandidates(tag, pre, tips, S, text)
+        : tag.type === "g" ? angularCandidates(tag, pre, tips, S)
+        : tag.type === "d" || tag.type === "r" ? circularCandidates(tag, pre, tips, S, circles, text)
+        : linearCandidates(tag, pre, tips, S, offset);
+      for (const d0 of cands) {
+        const found = tryOne(d0, S, text, ms);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  // Draw candidate d with the style read so far (the current options where the group doesn't
+  // show a value), placing its text where the file has it, and compare with the group.
+  function tryOne(cand, S0, text, members) {
+    const { extend, ...d0 } = cand;
+    const U = UNITS[S0.units];
+    // lengths as the form shows them: 4 decimals in the dimension's units (read from the drawing,
+    // they carry rounding that could tip "room for the arrows inside" the other way)
+    const round = (v) => v === undefined ? undefined : Math.round((v / U) * 1e4) / 1e4 * U;
+    const S = { ...S0, arrow: round(S0.arrow), extend: round(extend) };
+    const t = textOf(d0, text.str, S.units);
+    const d = { ...d0 };
+    if (t.txt !== undefined) d.txt = t.txt;
+    const o = checkOptions({
+      ...options, dims: "[]", units: S.units, layer: S.layer, font: S.font, arrowStyle: S.arrowStyle,
+      decimals: t.decimals ?? cur.decimals, textSize: S.textSize / U, gap: S.gap / U,
+      arrow: (S.arrow ?? cur.arrow) / U, extend: (S.extend ?? cur.extend) / U, offset: offset / U,
+    });
+    if (d.edge !== undefined) d.at = d.type === "h" ? [d.at[0], d.edge - offset] : [d.edge - offset, d.at[1]];
+    let drawn;
+    try {
+      drawn = dimShapes(o, d);
+      // The text may have been dragged off its usual place (`to`): move it to where the file has it.
+      // Less than the tolerance is LightBurn's rounding (it keeps coordinates as 32-bit floats), not
+      // a drag: a `to`, however small, would run the dimension line on under wide text.
+      if ("hvag".includes(d.type)) {
+        for (let i = 0; i < 8; i++) {
+          const tx = drawn.find((s) => s.type === "Text");
+          const off = sub(text.m.slice(4), tx.transform.slice(4));
+          if (len(off) < (d.to ? 1e-6 : TOL / 2)) break;
+          d.to = add(d.to ?? [0, 0], off);
+          drawn = dimShapes(o, d);
+        }
+        if (d.to && len(d.to) < TOL / 2) { delete d.to; drawn = dimShapes(o, d); }
+      }
+    } catch { return null; }
+    if (!sameGroup(drawn.map(asMember), members)) return null;
+    return { d, S: { ...S, decimals: t.decimals } };
+  }
+}

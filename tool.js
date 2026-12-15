@@ -436,9 +436,49 @@ export function boxOfShapes(shapes) {
 }
 export const union = (a, b) => (!a ? b : !b ? a : [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
 
+// ---------- the tag: which group is a dimension, and what its drawing doesn't show ----------
+// Each dimension's group gets a Power Scale just under 100: 99 + N / 10000, N from 1 to 9999
+// (LightBurn keeps PowerScale to 6 significant digits, so four decimals here, and drops any
+// attribute it doesn't know). N says the kind (with Overall offset and Alt's one-arrow flag), the
+// units and the gap to the part; everything else is read back from the lines and the text.
+// Under 1 % less power if the dimensions are ever on an output layer; nothing on a tool layer.
+const TAG_KINDS = ["h", "h+edge", "v", "v+edge", "a", "d", "d+one", "r", "r+one", "g", "l"];
+const GAP_CODES = 261; // 0-20 mm in 0.1 mm steps, then to 50 mm in 0.5 mm steps
+export const gapCode = (g) => g <= 20 ? Math.round(g * 10) : Math.min(260, 200 + Math.round((g - 20) * 2));
+const gapOf = (c) => c <= 200 ? c / 10 : 20 + (c - 200) / 2;
+/** The sheet's group (frame and title block) is tagged too, so it isn't read back as part of the drawing. */
+export const SHEET_TAG = 9999;
+
+/** The Power Scale that tags dimension d drawn with checked options o. */
+export function tagFor(o, d) {
+  const kind = TAG_KINDS.indexOf(d.type + (d.edge !== undefined ? "+edge" : d.one === true ? "+one" : ""));
+  const n = 1 + kind + TAG_KINDS.length * ((o.units === "in" ? 1 : 0) + 2 * gapCode(o.gap));
+  return 99 + n / 10000;
+}
+
+/** A Power Scale read from a file -> { sheet: true }, { type, edge, one, units, gap (mm) }, or null. */
+export function readTag(ps) {
+  const v = Number(ps);
+  if (!Number.isFinite(v) || v < 99.00005 || v > 99.99995) return null;
+  const n = Math.round((v - 99) * 10000);
+  if (Math.abs(99 + n / 10000 - v) > 2e-5) return null;
+  if (n === SHEET_TAG) return { sheet: true };
+  const k = n - 1, kinds = TAG_KINDS.length;
+  if (k >= kinds * 2 * GAP_CODES) return null; // a later version's code
+  const [type, flag] = TAG_KINDS[k % kinds].split("+");
+  const rest = Math.floor(k / kinds);
+  return { type, edge: flag === "edge", one: flag === "one", units: rest % 2 ? "in" : "mm", gap: gapOf(Math.floor(rest / 2)) };
+}
+
+/** Options checked and in mm, as the drawing code uses them. Throws on bad options. */
+export const checkOptions = (options = {}) => check({ ...DEFAULTS, ...options });
+/** The shapes of dimension d with checked options o (see checkOptions). */
+export const dimShapes = (o, d) => build(o, d).shapes;
+export { CAP, LINE };
+
 // The dimensions' groups, and the sheet around them and the part.
 function build_(o) {
-  const dimShapes = o.dims.map((d) => group(build(o, d).shapes));
+  const dimShapes = o.dims.map((d) => ({ ...group(build(o, d).shapes), powerScale: tagFor(o, d) }));
   const sheet = o.tb.on ? sheetShapes(o.tb, union(o.tb.box, boxOfShapes(dimShapes)) ?? [0, 0, 100, 100], o.layer, o.font) : null;
   return { dimShapes, sheet };
 }
@@ -460,7 +500,7 @@ export function makeProject(options = {}) {
   p.layers.push(layer(o.layer)); // Tool for T1/T2, Line otherwise (the writer picks); import keeps only the number
   const { dimShapes, sheet } = build_(o);
   p.shapes.push(...dimShapes);
-  if (sheet && o.tb.send) p.shapes.push(group(sheet.shapes));
+  if (sheet && o.tb.send) p.shapes.push({ ...group(sheet.shapes), powerScale: 99 + SHEET_TAG / 10000 });
   return p;
 }
 

@@ -4,6 +4,7 @@
 
 import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union } from "./tool.js";
 import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestLine, defaultMaterialLayer } from "./read.js";
+import { recognise } from "./recognise.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
 import { makePdf, printSheet } from "./print.js";
@@ -974,7 +975,34 @@ document.addEventListener("keydown", (e) => {
 // ---------- loading a project ----------
 
 let loaded = null; // { text, name } of the open project, to read another of its pages
-let pageDims = new Map(); // page index -> { dims, history, future } of the pages not showing
+let pageDims = new Map(); // page index -> { dims, history, future, fileDims } of the pages not showing
+// The dimensions read back from the file (this tool's, sent earlier) are already in LightBurn:
+// Send leaves them out unless they've changed. keys: each one as JSON; style: the style then.
+let fileDims = { keys: new Set(), style: "" };
+const dimKey = (d) => JSON.stringify(d);
+const styleKey = () => { const { dims: _d, tb: _t, ...st } = read(); return JSON.stringify(st); };
+
+// Take on the style of the dimensions read from a file (lengths in mm, as recognise() gives them).
+// Returns true if the style changed.
+function adoptStyle(st) {
+  const before = styleKey(), f = form.elements;
+  if (UNITS[st.units] && st.units !== units) { f.units.value = st.units; changeUnits(st.units); showUnits(); }
+  const U = UNITS[units];
+  const length = (name, mm) => {
+    if (!Number.isFinite(mm)) return;
+    f[name].value = String(+(mm / U).toFixed(4));
+    exact[name] = { shown: f[name].value, mm };
+  };
+  length("textSize", st.textSize); length("arrow", st.arrow); length("gap", st.gap); length("extend", st.extend);
+  if (st.font) f.font.value = st.font;
+  if (Number.isInteger(st.layer)) f.layer.value = st.layer;
+  if (ARROW_STYLES[st.arrowStyle]) f.arrowStyle.value = st.arrowStyle;
+  if (Number.isInteger(st.decimals)) f.decimals.value = st.decimals;
+  showArrowPic();
+  const { dims: _d, tb: _t, ...style } = read();
+  localStorage.setItem(STYLE_KEY, JSON.stringify(style));
+  return styleKey() !== before;
+}
 
 // The page picker, shown only for a project with more than one page.
 function showPages(d) {
@@ -996,10 +1024,23 @@ function load(text, name, page) {
   if (!d.items.length && d.pages.length < 2) { setStatus(`${name}: no shapes found.`, true); return; }
   if (editing) closeEditor(false);
   const switching = page !== undefined;
+  // this tool's dimensions in the file: out of the part's drawing, and editable again
+  const fromTool = recognise(d, read());
+  if (fromTool.items.size) {
+    d.items = d.items.filter((it) => !fromTool.items.has(it.index));
+    d.box = d.items.length ? [Math.min(...d.items.map((i) => i.box[0])), Math.min(...d.items.map((i) => i.box[1])), Math.max(...d.items.map((i) => i.box[2])), Math.max(...d.items.map((i) => i.box[3]))] : null;
+  }
   // each page keeps its own dimensions and undo history
-  if (switching && drawing) pageDims.set(drawing.page, { dims, history, future });
+  if (switching && drawing) pageDims.set(drawing.page, { dims, history, future, fileDims });
   else pageDims = new Map();
-  ({ dims, history, future } = pageDims.get(d.page) ?? { dims: [], history: [], future: [] });
+  const kept = pageDims.get(d.page);
+  let restyled = false;
+  if (kept) ({ dims, history, future, fileDims } = kept);
+  else {
+    dims = fromTool.dims; history = []; future = [];
+    if (dims.length) restyled = adoptStyle(fromTool.style);
+    fileDims = { keys: new Set(dims.map(dimKey)), style: styleKey() };
+  }
   loaded = { text, name };
   drawing = d; picks = []; sel = -1; hot = -1; drag = null;
   document.title = `${name}: Dimension it`;
@@ -1008,14 +1049,17 @@ function load(text, name, page) {
   showAppName();
   if (!switching) tbFromProject(d, name);
   renderDrawing(); syncDims(); fit(); renderDims();
-  if (!d.items.length) { setStatus(`${name}: page "${d.pages[d.page].name}" has no shapes.`, true); return; }
+  if (!d.items.length && !dims.length) { setStatus(`${name}: page "${d.pages[d.page].name}" has no shapes.`, true); return; }
   const notes = [];
+  const n = (k, one, many = one + "s") => `${k} ${k === 1 ? one : many}`;
+  const back = !kept && dims.length ? ` Found ${n(dims.length, "dimension")} sent from this tool earlier: select them to change them${restyled ? "; the style is set from them" : ""}.` : "";
+  if (fromTool.failed) notes.push(`${n(fromTool.failed, "dimension")} from this tool changed in ${appName()} since, shown as drawing`);
   const sk = Object.entries(d.skipped).map(([t, n]) => `${n} × ${t}`);
   if (sk.length) notes.push(`not shown: ${sk.join(", ")}`);
   if (d.mirrored) notes.push("this project is mirrored (MirrorX/MirrorY): check that the dimensions line up");
   const found = [d.info.notes && "notes", defaultMaterialLayer(d.info) && "material"].filter(Boolean);
   const tbNote = found.length && tb.on ? ` Title block: ${found.join(" and ")} taken from the project.` : "";
-  setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}. Choose a dimension type above.${pageNote(d)}${tbNote}`, notes.length > 0);
+  setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}.${back || " Choose a dimension type above."}${pageNote(d)}${tbNote}`, notes.length > 0);
 }
 $("page").addEventListener("change", (e) => { if (loaded) load(loaded.text, loaded.name, Number(e.target.value)); e.target.blur(); });
 async function loadFile(f) {
@@ -1061,8 +1105,23 @@ $("send").addEventListener("click", (e) => {
   // script (isTrusted false, e.g. automated tests) aren't checked.
   if (inLightBurn && e.isTrusted && !e.shiftKey) return setStatus("Hold Shift while you click Send (and keep holding it for a moment), so the dimensions land on your drawing.", true);
   try {
-    handOff(FILE_NAME, makeFile(read()));
-    setStatus(inLightBurn ? `Sent ${dims.length} dimension${dims.length === 1 ? "" : "s"} to ${appName()}.` : `Downloaded. Import it in ${appName()} with Shift held.`);
+    // Dimensions read from the file are already in LightBurn: send only new and changed ones.
+    // The list comes from the form's dims field (the page keeps it in step with its own list).
+    const opts = read(), listed = JSON.parse(opts.dims || "[]");
+    let send = listed, stale = 0;
+    if (fileDims.keys.size) {
+      const restyled = styleKey() !== fileDims.style, now = new Set(listed.map(dimKey));
+      send = restyled ? listed : listed.filter((d) => !fileDims.keys.has(dimKey(d)));
+      stale = restyled ? fileDims.keys.size : [...fileDims.keys].filter((k) => !now.has(k)).length;
+    }
+    const s1 = (k) => k === 1 ? "" : "s";
+    const old = stale ? ` ${stale} dimension${s1(stale)} already in ${appName()} ${stale === 1 ? "was" : "were"} changed or deleted here: delete the old ${stale === 1 ? "one" : "ones"} there.` : "";
+    if (fileDims.keys.size && !send.length && !(tb.on && tb.send)) {
+      return setStatus(stale ? `Nothing to send.${old}` : `Nothing new to send: ${fileDims.keys.size === 1 ? "the dimension is" : `all ${fileDims.keys.size} dimensions are`} already in ${appName()}.`, !!stale);
+    }
+    handOff(FILE_NAME, makeFile({ ...opts, dims: JSON.stringify(send) }));
+    if (fileDims.keys.size) fileDims = { keys: new Set(listed.map(dimKey)), style: styleKey() };
+    setStatus((inLightBurn ? `Sent ${send.length} dimension${s1(send.length)} to ${appName()}.` : `Downloaded. Import it in ${appName()} with Shift held.`) + old, !!old);
   } catch (err) { setStatus(String(err.message ?? err), true); }
 });
 
@@ -1127,7 +1186,7 @@ $("pdf").addEventListener("click", async () => {
 
 function openExample() {
   if (editing) closeEditor(false);
-  loaded = null; pageDims = new Map();
+  loaded = null; pageDims = new Map(); fileDims = { keys: new Set(), style: "" };
   dims = JSON.parse(DEFAULTS.dims); history = []; future = [];
   picks = []; sel = -1; hot = -1; drag = null;
   drawing = readDrawing(samplePartFile());

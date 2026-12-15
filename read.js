@@ -6,6 +6,7 @@
 //              { index, type, layer, segs, snaps, circles, box }
 //   d.box      [x0, y0, x1, y1] around everything
 //   d.skipped  { type: count } for shapes that can't be drawn
+//   d.tagged   [{ index, powerScale, members }]: top-level groups with a Power Scale (see recognise.js)
 //   d.info     { notes, materialHeight, layers: [{ index, name, type, priority, link }] }: what the
 //              project says about itself. link: { material, thickness, desc } for a layer assigned
 //              from the Material Library (thickness null when the entry has none), else null.
@@ -357,9 +358,30 @@ export function readDrawing(text, page) {
   // a page group's own XForm is the identity, but apply it anyway
   const pageXf = pageIndex ? xformOf(groups[pageIndex - 1]) : IDENTITY;
 
+  // Top-level groups with a Power Scale, member by member, for recognise.js: paths as segments,
+  // text as its string, size, font, alignment and placement (all in project coordinates).
+  const tagged = [];
+  function members(node, m) {
+    const t = mul(m, xformOf(node)), kids = child(node, "Children");
+    return (kids ? childrenOf(kids, "Shape") : []).flatMap((c) => {
+      const layer = layerOf(c);
+      if (c.attrs.Type === "Text") {
+        return [{ type: "Text", layer, str: c.attrs.Str ?? "", size: num(c.attrs.H), font: String(c.attrs.Font ?? "").split(",")[0],
+          ah: Number(c.attrs.Ah ?? 0), av: Number(c.attrs.Av ?? 0), m: mul(t, xformOf(c)) }];
+      }
+      if (c.attrs.Type !== "Path") return [{ type: c.attrs.Type }]; // not something this tool writes
+      const g = { segs: [], snaps: [], circles: [], arcs: [], texts: [] };
+      walk(c, t, g);
+      return [{ type: "Path", layer, segs: g.segs }];
+    });
+  }
+
   pageShapes[pageIndex].forEach((node, index) => {
     const g = { segs: [], snaps: [], circles: [], arcs: [], texts: [] };
     walk(node, pageXf, g);
+    if (node.attrs.Type === "Group" && node.attrs.PowerScale !== undefined) {
+      try { tagged.push({ index, powerScale: num(node.attrs.PowerScale), members: members(node, pageXf) }); } catch { /* read as drawing only */ }
+    }
     g.snaps = dedupe(g.snaps);
     const pts = [...g.segs, ...g.texts].flatMap((s) => flatten(s, 8));
     const box = boxOf(pts);
@@ -369,7 +391,7 @@ export function readDrawing(text, page) {
   });
 
   const box = boxOf(items.flatMap((i) => [[i.box[0], i.box[1]], [i.box[2], i.box[3]]]));
-  return { app, items, box, skipped, mirrored, pages, page: pageIndex, info: projectInfo(root) };
+  return { app, items, box, skipped, mirrored, pages, page: pageIndex, info: projectInfo(root), tagged };
 }
 
 // A shape's layer number: CutIndex in LightBurn, LayerIndex in MillMage.
