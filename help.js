@@ -23,7 +23,7 @@ export const STEPS = [
   { title: "Title block", icons: ["sheet"],
     text: "Adds a frame and a title block, at a scale. Fill it in on the panel that opens." },
   { title: "Send", icons: ["send", "pdf"],
-    text: "Hold Shift and click Send to put the dimensions on your drawing. PDF saves the drawing to print." },
+    text: "Hold Shift and click Send to put the dimensions on your drawing. Send only adds: after changing a dimension, delete its old copy in LightBurn. PDF saves the drawing to print." },
 ];
 
 /** Fills `box` with one card per step. */

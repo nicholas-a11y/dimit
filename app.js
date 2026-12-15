@@ -1052,7 +1052,7 @@ function load(text, name, page) {
   if (!d.items.length && !dims.length) { setStatus(`${name}: page "${d.pages[d.page].name}" has no shapes.`, true); return; }
   const notes = [];
   const n = (k, one, many = one + "s") => `${k} ${k === 1 ? one : many}`;
-  const back = !kept && dims.length ? ` Found ${n(dims.length, "dimension")} sent from this tool earlier: select them to change them${restyled ? "; the style is set from them" : ""}.` : "";
+  const back = !kept && dims.length ? ` Found ${n(dims.length, "dimension")} sent from this tool earlier: select them to change them${restyled ? "; the style is set from them" : ""}. Send only adds to ${appName()}: a changed dimension arrives as a new copy, so delete the old one there.` : "";
   if (fromTool.failed) notes.push(`${n(fromTool.failed, "dimension")} from this tool changed in ${appName()} since, shown as drawing`);
   const sk = Object.entries(d.skipped).map(([t, n]) => `${n} × ${t}`);
   if (sk.length) notes.push(`not shown: ${sk.join(", ")}`);
@@ -1115,7 +1115,7 @@ $("send").addEventListener("click", (e) => {
       stale = restyled ? fileDims.keys.size : [...fileDims.keys].filter((k) => !now.has(k)).length;
     }
     const s1 = (k) => k === 1 ? "" : "s";
-    const old = stale ? ` ${stale} dimension${s1(stale)} already in ${appName()} ${stale === 1 ? "was" : "were"} changed or deleted here: delete the old ${stale === 1 ? "one" : "ones"} there.` : "";
+    const old = stale ? ` ${stale} dimension${s1(stale)} already in ${appName()} ${stale === 1 ? "was" : "were"} changed or deleted here. Send only adds, so the old ${stale === 1 ? "one is" : "ones are"} still there: delete ${stale === 1 ? "it" : "them"} in ${appName()}.` : "";
     if (fileDims.keys.size && !send.length && !(tb.on && tb.send)) {
       return setStatus(stale ? `Nothing to send.${old}` : `Nothing new to send: ${fileDims.keys.size === 1 ? "the dimension is" : `all ${fileDims.keys.size} dimensions are`} already in ${appName()}.`, !!stale);
     }

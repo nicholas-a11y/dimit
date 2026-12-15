@@ -29,6 +29,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
    - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line; **Esc** cancels the edit.
    - **Delete** removes it (Ctrl+Z brings it back).
 4. **Hold Shift and click Send to LightBurn** (top right). Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed. In an ordinary browser the button reads **Download .lbrn2**: it saves the file, which you then import in LightBurn with Shift held.
+   - **Send only adds.** It never changes or removes anything already in LightBurn: a dimension you change here arrives as a new copy, on top of the old one.
    - **With dimensions from the file,** Send leaves out the ones that are already in LightBurn and unchanged: only new and changed ones are sent. A dimension you changed or deleted here is still in LightBurn in its old form: the status bar says how many, so you can delete the old ones there (they're groups on the dimensions' layer). Changing the style counts as changing all of them.
 5. **PDF** saves a drawing to print or send: the part, its dimensions and, if Title block is on, the title block, at the largest standard scale that fits the page. Hover the button to see the page and scale. Without it, the drawing goes inside a plain frame on the paper size chosen in the Title block panel (A4 by default), turned whichever way gives the larger scale. It's saved through a Save dialog where the browser has one (LightBurn, Chrome, Edge); otherwise it's downloaded.
 
@@ -124,14 +125,13 @@ Pushing to `main` deploys automatically with Cloudflare Workers Builds (deploy c
 
 ## MillMage
 
-MillMage 1.0 runs the tool from its Web Tools menu, as LightBurn does. Send works the same way: hold **Shift** so the dimensions keep their position (without it they're centred). They keep their layer (T1 by default, a tool layer in MillMage too) and aren't part of any operation, so they're never machined. MillMage imports at once, without asking Import or Open.
+MillMage 1.0 runs the tool from its Web Tools menu, as LightBurn does. Send works the same way: hold **Shift** so the dimensions keep their position (without it they're centred). They keep their layer (T1 by default, a tool layer in MillMage too) and aren't part of any operation, so they're never machined. MillMage imports at once, without asking Import or Open. MillMage keeps the tag too: save the project, open it here again, and the dimensions come back as dimensions.
 
 The page can't tell which program it's running in, so the wording follows the project you open: a `.mage` file says MillMage, anything else (including the demo) says LightBurn. 3D relief models in a `.mage` aren't drawn.
 
 ## Not yet
 
 - Dimensions sent by versions of this tool from before the tag (December 2026) open as plain drawing.
-- Reading dimensions back from a MillMage project (`.mage`) hasn't been tried yet; they may open as plain drawing there.
 - Arc length, ordinate and rotated dimensions; centre marks.
 - Leaders with more than one bend.
 - Tolerances, prefixes and suffixes as a style (use the text, e.g. `<> ±0.1`).
