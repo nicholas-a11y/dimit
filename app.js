@@ -3,7 +3,7 @@
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
 import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
-import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestLine, defaultMaterialLayer } from "./read.js";
+import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
@@ -23,7 +23,7 @@ const PROMPTS = {
   d: ["Click a circle.", `Click where the label goes. Hold ${KEYS.alt} to swap the arrows.`],
   r: ["Click a circle.", `Click where the label goes. Hold ${KEYS.alt} to swap the arrows.`],
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes."],
-  o: ["Click a part: its width and height are added."],
+  o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added. Shift+click: the whole object or group."],
 };
 const ANGLE_LINES = ["Click a line (or a point, for a three-point angle).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured."];
 const ANGLE_POINTS = [ANGLE_LINES[0], "Click the first point the angle is measured to.", "Click the second point.", ANGLE_LINES[2]];
@@ -111,6 +111,8 @@ const snapOn = (() => {
   const dflt = { end: true, near: false, mid: true, cen: true, int: true, perp: true, tan: true, quad: true, knot: false, disable: false };
   try { return { ...dflt, ...JSON.parse(localStorage.getItem(SNAP_KEY) ?? "{}") }; } catch { return dflt; }
 })();
+let shiftHeld = false; // Size: Shift picks the whole object, not one outline
+const sizeTarget = (p) => (drawing && p ? (shiftHeld ? nearestItem : nearestOutline)(drawing, p, tol()) : null);
 let altHeld = false; // Alt suspends the snaps while held (as in Rhino)
 const snapsActive = () => !snapOn.disable !== altHeld;
 const activeKinds = () => (snapsActive() ? SNAP_KINDS.filter((k) => snapOn[k]) : []);
@@ -405,7 +407,7 @@ function sizeDims(it) {
 /** The dimension (or, for Size, dimensions) the next click would add, to show faded. */
 function pending() {
   if (!hover) return null;
-  if (mode === "o") { const it = drawing && nearestItem(drawing, hover, tol()); return it ? sizeDims(it) : null; }
+  if (mode === "o") { const it = sizeTarget(hover); return it ? sizeDims(it) : null; }
   const at = aim();
   if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
   if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at, ...(altHeld ? { one: true } : {}) };
@@ -473,9 +475,10 @@ function renderOverlay() {
     if (c) el("circle", { cx: c.c[0], cy: c.c[1], r: c.r, fill: "none", stroke: "#e07b00", "stroke-width": 3, opacity: 0.6, "vector-effect": "non-scaling-stroke" }, gOverlay);
   }
   if (mode === "o" && hover && drawing) {
-    const it = nearestItem(drawing, hover, tol());
+    const it = sizeTarget(hover);
     const m = 4 * k; // a margin, so a straight line's flat box still shows
     if (it) el("rect", { x: it.box[0] - m, y: it.box[1] - m, width: it.box[2] - it.box[0] + 2 * m, height: it.box[3] - it.box[1] + 2 * m, fill: "rgba(224,123,0,.08)", stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
+    if (it?.segs.length) el("path", { d: segPath(it.segs), fill: "none", stroke: "#e07b00", "stroke-width": 2.5, opacity: 0.7, "vector-effect": "non-scaling-stroke" }, gOverlay);
   }
   placeToolbar();
 }
@@ -885,7 +888,7 @@ function click(p) {
       return;
     }
   } else if (mode === "o") {
-    const it = drawing && nearestItem(drawing, p, tol());
+    const it = sizeTarget(p);
     if (!it) return setStatus("No part there. Click on a shape's outline.", true);
     const add = sizeDims(it);
     if (!add.length) return setStatus("That part is a single point, so it has no size.", true);
@@ -936,7 +939,7 @@ svg.addEventListener("pointerdown", (e) => {
   }
 });
 svg.addEventListener("pointermove", (e) => {
-  altHeld = e.altKey;
+  altHeld = e.altKey; shiftHeld = e.shiftKey;
   if (drag) {
     hover = toWorld(e);
     updateSnap(hover);
@@ -1001,11 +1004,12 @@ $("undo").addEventListener("click", undo);
 $("clear").addEventListener("click", () => { if (dims.length && confirm("Remove all dimensions?")) { picks = []; sel = -1; commit([]); prompt(); } });
 $("fit").addEventListener("click", fit);
 for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => {
+  if (e.key === "Shift" && shiftHeld !== (type === "keydown")) { shiftHeld = type === "keydown"; if (mode === "o") refreshSnap(); }
   if (e.key !== "Alt" || altHeld === (type === "keydown")) return;
   e.preventDefault(); // keep the browser's menu bar from taking focus
   altHeld = type === "keydown"; refreshSnap();
 });
-window.addEventListener("blur", () => { if (altHeld) { altHeld = false; refreshSnap(); } });
+window.addEventListener("blur", () => { shiftHeld = false; if (altHeld) { altHeld = false; refreshSnap(); } });
 document.addEventListener("keydown", (e) => {
   if (e.target.closest?.("input, select, textarea") || $("help").open) return;
   const key = e.key.toLowerCase();

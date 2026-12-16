@@ -645,6 +645,69 @@ export function nearestLine(drawing, p, tol) {
   return best;
 }
 
+/**
+ * An item's outlines: its segments split into connected runs (segments that share end points),
+ * each as { segs, box, closed }. One letter's edge, one hole, a plate's edge. Kept per item.
+ */
+const outlineCache = new WeakMap();
+export function outlines(item) {
+  if (outlineCache.has(item)) return outlineCache.get(item);
+  const segs = item.segs, parent = segs.map((_, i) => i), ends = new Map();
+  const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  const key = (p) => `${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)}`;
+  segs.forEach((sg, i) => {
+    for (const p of [sg.a, sg.b]) {
+      const k = key(p);
+      if (ends.has(k)) parent[find(i)] = find(ends.get(k)); else ends.set(k, i);
+    }
+  });
+  const groups = new Map();
+  segs.forEach((sg, i) => { const r = find(i); (groups.get(r) ?? groups.set(r, []).get(r)).push(sg); });
+  const out = [...groups.values()].map((g) => {
+    const box = boxOf(g.flatMap((sg) => flatten(sg, 8)));
+    // closed when every end point is shared by an even number of segment ends
+    const count = new Map();
+    for (const sg of g) for (const p of [sg.a, sg.b]) count.set(key(p), (count.get(key(p)) ?? 0) + 1);
+    return { segs: g, box, closed: [...count.values()].every((n) => n % 2 === 0) };
+  }).filter((o) => o.box);
+  outlineCache.set(item, out);
+  return out;
+}
+
+// Is p inside the closed outline o (even-odd)?
+function insideOutline(p, o) {
+  if (p[0] < o.box[0] || p[0] > o.box[2] || p[1] < o.box[1] || p[1] > o.box[3]) return false;
+  let inside = false;
+  for (const sg of o.segs) {
+    const pts = flatten(sg, 12);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [a, b] = [pts[i], pts[i + 1]];
+      if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + ((p[1] - a[1]) * (b[0] - a[0])) / (b[1] - a[1])) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * The outline nearest p (within tol), else the smallest closed outline around p, as { box, segs };
+ * failing both, the item nearestItem gives. For sizing one letter, hole or edge of a group.
+ */
+export function nearestOutline(drawing, p, tol) {
+  let best = null, bestD = tol;
+  const area = (b) => (b[2] - b[0]) * (b[3] - b[1]);
+  for (const it of drawing.items) {
+    if (p[0] < it.box[0] - tol || p[0] > it.box[2] + tol || p[1] < it.box[1] - tol || p[1] > it.box[3] + tol) continue;
+    for (const o of outlines(it)) {
+      if (p[0] < o.box[0] - tol || p[0] > o.box[2] + tol || p[1] < o.box[1] - tol || p[1] > o.box[3] + tol) continue;
+      const d = distToItem(p, o);
+      if (d <= bestD) { bestD = d; best = o; }
+    }
+  }
+  if (best) return best;
+  const around = drawing.items.flatMap((it) => outlines(it)).filter((o) => o.closed && insideOutline(p, o));
+  return around.sort((a, b) => area(a.box) - area(b.box))[0] ?? nearestItem(drawing, p, tol);
+}
+
 /** The top-level item whose outline is nearest p (within tol), else the smallest whose box contains p. */
 export function nearestItem(drawing, p, tol) {
   let best = null, bestD = tol;
