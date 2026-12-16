@@ -301,10 +301,12 @@ export function readDrawing(text, page) {
         C(-rx, 0, -rx, -k * ry, -k * rx, -ry, 0, -ry); C(0, -ry, k * rx, -ry, rx, -k * ry, rx, 0);
         g.snaps.push({ p: P(0, 0), kind: "cen" });
         for (const [x, y] of [[rx, 0], [0, ry], [-rx, 0], [0, -ry]]) g.snaps.push({ p: P(x, y), kind: "quad" });
-        // a circle if the radii are equal and the transform keeps it round (no skew or uneven scale)
+        // a circle if the radii are equal and the transform keeps it round (no skew or uneven scale),
+        // within 1 part in 10,000: LightBurn leaves a circle in a scaled group with radii such as
+        // 3.9999988 and 4.0000072
         const sx = Math.hypot(t[0], t[1]), sy = Math.hypot(t[2], t[3]), dot = t[0] * t[2] + t[1] * t[3];
-        if (Math.abs(rx * sx - ry * sy) < 1e-6 * Math.max(1, rx * sx) && Math.abs(dot) < 1e-9 * sx * sy + 1e-12)
-          addCircle(g, { c: P(0, 0), r: rx * sx });
+        if (Math.abs(rx * sx - ry * sy) < 1e-4 * Math.max(rx * sx, ry * sy) && Math.abs(dot) < 1e-4 * sx * sy + 1e-12)
+          addCircle(g, { c: P(0, 0), r: (rx * sx + ry * sy) / 2 });
         break;
       }
       case "Path": {
