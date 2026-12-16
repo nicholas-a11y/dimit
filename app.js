@@ -846,7 +846,7 @@ function click(p) {
   } else if ("dr".includes(mode)) {
     if (!picks.length) {
       const c = drawing && nearestCircle(drawing, p, tol());
-      if (!c) return setStatus("No circle there. Click on (or inside) a round hole or circle.", true);
+      if (!c) return setStatus("No circle there. Click on (or inside) a round hole or circle, or on an arc.", true);
       picks.push(c);
     } else {
       const d = { type: mode, c: picks[0].c, r: picks[0].r, at: p, ...(altHeld ? { one: true } : {}) }; // Alt: arrows swapped

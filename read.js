@@ -597,14 +597,28 @@ export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null, tracks
   return best;
 }
 
-/** The circle whose outline is nearest p (within tol), or that contains p; null if none. */
+/**
+ * The circle whose outline is nearest p (within tol), or that contains p; null if none. An arc
+ * counts when p is on its outline: it gives { c, r } of its circle. The arcs of one shape that share
+ * that circle count as one, and its size comes from the longest of them (a Bezier that is only part
+ * of a quarter, such as at the tip of a C, gives a slightly different centre).
+ */
 export function nearestCircle(drawing, p, tol) {
   let best = null, bestD = Infinity;
-  for (const it of drawing.items) for (const c of it.circles) {
-    const edge = Math.abs(Math.sqrt(dist2(p, c.c)) - c.r);
-    const inside = Math.sqrt(dist2(p, c.c)) < c.r;
-    const d = edge <= tol ? edge : inside ? tol + c.r : Infinity; // outline first, then smallest containing circle
-    if (d < bestD) { bestD = d; best = c; }
+  for (const it of drawing.items) {
+    for (const c of it.circles) {
+      const edge = Math.abs(Math.sqrt(dist2(p, c.c)) - c.r);
+      const inside = Math.sqrt(dist2(p, c.c)) < c.r;
+      const d = edge <= tol ? edge : inside ? tol + c.r : Infinity; // outline first, then smallest containing circle
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    for (const a of it.arcs) {
+      const edge = Math.abs(Math.sqrt(dist2(p, a.c)) - a.r);
+      if (edge > tol || edge >= bestD || !onArc(a, angleOf(a.c, p))) continue;
+      const same = (b) => { const e = Math.max(0.005 * a.r, 0.01); return Math.abs(b.r - a.r) < e && Math.sqrt(dist2(b.c, a.c)) < e; };
+      const longest = it.arcs.filter(same).reduce((x, y) => (Math.abs(y.sweep) > Math.abs(x.sweep) ? y : x), a);
+      bestD = edge; best = { c: longest.c, r: longest.r };
+    }
   }
   return best;
 }
