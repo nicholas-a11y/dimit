@@ -15,7 +15,10 @@
 //                                          angle between the lines through l1 and l2; the arc
 //                                          passes through `at`, in the one of the four angles
 //                                          that contains it. Three points (vertex c, p1, p2):
-//                                          l1 = [c, p1], l2 = [c, p2].
+//                                          l1 = [c, p1], l2 = [c, p2]. reflex: true measures
+//                                          the angle the long way round (over 180°), from the
+//                                          ray towards l1 to the ray towards l2 (each line on one
+//                                          side of the vertex); `at` then only sets the radius.
 //   { type: "l", p, at, txt, box }         note: an arrow at p, a leader to `at`, the text beside it.
 //                                          No p: the text alone, starting at `at`. box: true puts
 //                                          a box round the text (the leader then meets its side)
@@ -142,6 +145,8 @@ function check(o) {
     if (d.txt !== undefined && (typeof d.txt !== "string" || d.txt.length > 500)) throw bad("txt must be text (at most 500 characters)");
     if (d.to !== undefined && !isPoint(d.to)) throw bad("to must be a point [dx, dy]");
     if (d.one !== undefined && (!["d", "r"].includes(d.type) || typeof d.one !== "boolean")) throw bad("one must be true or false, on a diameter or radius");
+    if (d.reflex !== undefined && (d.type !== "g" || typeof d.reflex !== "boolean")) throw bad("reflex must be true or false, on an angle");
+    if (d.reflex && !(angleRay(d.l1, crossing(d.l1, d.l2)) && angleRay(d.l2, crossing(d.l1, d.l2)))) throw bad("reflex needs each line on one side of the vertex");
     if (d.box !== undefined && (d.type !== "l" || typeof d.box !== "boolean")) throw bad("box must be true or false, on a note");
     if (d.edge !== undefined && (!["h", "v"].includes(d.type) || !Number.isFinite(d.edge))) throw bad("edge must be a number, on a horizontal or vertical dimension");
   });
@@ -176,10 +181,25 @@ export const format = (v, decimals) => {
   return /^-0(\.0*)?$/.test(s) ? s.slice(1) : s;
 };
 
+/** The direction from the vertex c along line l, when l lies on one side of c (it may end at c);
+ * null when l runs through c. */
+export function angleRay(l, c) {
+  if (!c) return null;
+  const u = unit(sub(l[1], l[0])), ta = dot(sub(l[0], c), u), tb = dot(sub(l[1], c), u), e = 1e-9 * (1 + Math.abs(ta) + Math.abs(tb));
+  if (Math.min(ta, tb) >= -e && Math.max(ta, tb) > e) return u;
+  if (Math.max(ta, tb) <= e && Math.min(ta, tb) < -e) return mulv(u, -1);
+  return null;
+}
+
 // The angle an angular dimension shows: the rays s1, s2 from the crossing c that bound the one of
 // the four angles containing `at`, the start angle a1 and the signed sweep from s1 to s2.
 function angleParts(d) {
   const c = crossing(d.l1, d.l2);
+  const r1 = d.reflex && angleRay(d.l1, c), r2 = d.reflex && angleRay(d.l2, c);
+  if (r1 && r2) { // the long way round, from r1 to r2
+    const a1 = Math.atan2(r1[1], r1[0]), short = norm(Math.atan2(r2[1], r2[0]) - a1);
+    return { c, s1: r1, s2: r2, a1, sweep: short - (short >= 0 ? 2 : -2) * Math.PI, R: len(sub(d.at, c)) };
+  }
   const u1 = unit(sub(d.l1[1], d.l1[0])), u2 = unit(sub(d.l2[1], d.l2[0]));
   const w = sub(d.at, c), wa = Math.atan2(w[1], w[0]);
   let first = null;
@@ -284,7 +304,7 @@ const line = (o, a, b) => polyline({ layer: o.layer, points: [a, b] });
 // An arc as cubic Beziers, at most 90° each.
 const arc = (o, c, R, a0, sweep) => pathFrom(o.layer, arcD(c, R, a0, sweep));
 function arcD(c, R, a0, sweep) {
-  const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9)), step = sweep / n;
+  const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-6)), step = sweep / n; // a hair over a quarter is still one
   const k = (4 / 3) * Math.tan(step / 4) * R;
   let d = `M${polar(c, R, a0).join(" ")}`;
   for (let i = 0; i < n; i++) {

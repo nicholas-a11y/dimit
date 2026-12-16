@@ -207,6 +207,9 @@ function angularCandidates(tag, pre, tips, S) {
     if (x1 !== undefined && x2 !== undefined && Math.abs(x1 - x2) > 1e-4) continue; // one overshoot for both
     const extend = x1 ?? x2;
     out.push({ type: "g", l1, l2, at, extend }, { type: "g", l1: l2, l2: l1, at, extend });
+    // the long way round (reflex): its arc's middle is across the vertex
+    const far = polar(c, R, a1 + sweep / 2 + Math.PI);
+    out.push({ type: "g", l1, l2, at: far, extend, reflex: true }, { type: "g", l1: l2, l2: l1, at: far, extend, reflex: true });
   }
   return out;
 }
@@ -355,7 +358,7 @@ export function recognise(drawing, options = {}) {
       // Less than the tolerance is LightBurn's rounding (it keeps coordinates as 32-bit floats), not
       // a drag: a `to`, however small, would run the dimension line on under wide text.
       if ("hvag".includes(d.type)) {
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 40; i++) { // the text turns as it moves: this settles slowly near a small arc
           const tx = drawn.find((s) => s.type === "Text");
           const off = sub(text.m.slice(4), tx.transform.slice(4));
           if (len(off) < (d.to ? 1e-6 : TOL / 2)) break;

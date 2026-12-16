@@ -2,7 +2,7 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
+import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
 import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
@@ -25,7 +25,7 @@ const PROMPTS = {
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes."],
   o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added. Shift+click: the whole object or group."],
 };
-const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured."];
+const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
 const ANGLE_POINTS = [ANGLE_LINES[0], "Click the vertex: the corner, or an arc's centre.", "Click the other end.", ANGLE_LINES[2]];
 const ANGLE_ARC = [ANGLE_LINES[0], "Click how far from the centre the dimension goes. It always measures the arc."];
 
@@ -392,10 +392,19 @@ function angleDim(at) {
   if (a?.arc) { // the arc's own angle, wherever the click: over the arc's middle, at the click's distance
     const { c, a: e, sweep } = a.arc, R = (at && Math.hypot(at[0] - c[0], at[1] - c[1])) || a.arc.r;
     const m = Math.atan2(e[1] - c[1], e[0] - c[0]) + sweep / 2;
-    return { type: "g", l1: [c, a.arc.a], l2: [c, a.arc.b], at: [c[0] + R * Math.cos(m), c[1] + R * Math.sin(m)] };
+    return { type: "g", l1: [c, a.arc.a], l2: [c, a.arc.b], at: [c[0] + R * Math.cos(m), c[1] + R * Math.sin(m)], ...(Math.abs(sweep) > Math.PI ? { reflex: true } : {}) };
   }
-  if (a?.line) return b ? { type: "g", l1: a.line, l2: b.line, at } : null;
-  return c ? { type: "g", l1: [b, a], l2: [b, c], at } : null;
+  const d = a?.line ? (b ? { type: "g", l1: a.line, l2: b.line, at } : null) : c ? { type: "g", l1: [b, a], l2: [b, c], at } : null;
+  return d && at && opposite(d) ? { ...d, reflex: true } : d;
+}
+// Is `at` across the vertex from both lines (each on one side of it)? There the angle is the
+// long way round: 270° outside a 90° corner.
+function opposite(d) {
+  const v = crossing(d.l1, d.l2), r1 = angleRay(d.l1, v), r2 = angleRay(d.l2, v);
+  if (!r1 || !r2) return false;
+  const ang = (u) => Math.atan2(u[1], u[0]), norm = (x) => Math.atan2(Math.sin(x), Math.cos(x));
+  const a1 = ang([-r1[0], -r1[1]]), sw = norm(ang([-r2[0], -r2[1]]) - a1), rel = norm(ang([d.at[0] - v[0], d.at[1] - v[1]]) - a1);
+  return sw >= 0 ? rel > 0 && rel < sw : rel < 0 && rel > sw;
 }
 // Angle's first click: an end or crossing under the pointer starts three points, even on a line.
 const CORNER = ["end", "int", "knot"];
@@ -885,7 +894,7 @@ function click(p) {
     if (!picks.length) {
       if (hoverArc) {
         const s = Math.abs(hoverArc.sweep) * 180 / Math.PI;
-        if (s > 179.999) return setStatus(`That arc turns ${s.toFixed(1)}°: angles of 180° and more can't be dimensioned. Click its ends and centre (three points) for the angle on the open side.`, true);
+        if (Math.abs(s - 180) < 0.001) return setStatus("That arc is a half circle (180°): its ends and centre are in line, so it has no angle to dimension.", true);
         picks.push({ arc: hoverArc });
       } else picks.push(hoverLine ? { line: hoverLine } : p);
     } else if (picks[0].line && picks.length === 1) {
