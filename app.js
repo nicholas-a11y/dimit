@@ -3,7 +3,7 @@
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
 import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
-import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, defaultMaterialLayer } from "./read.js";
+import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
@@ -25,8 +25,9 @@ const PROMPTS = {
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes."],
   o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added. Shift+click: the whole object or group."],
 };
-const ANGLE_LINES = ["Click a line (or a point, for a three-point angle).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured."];
-const ANGLE_POINTS = [ANGLE_LINES[0], "Click the first point the angle is measured to.", "Click the second point.", ANGLE_LINES[2]];
+const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured."];
+const ANGLE_POINTS = [ANGLE_LINES[0], "Click the vertex: the corner, or an arc's centre.", "Click the other end.", ANGLE_LINES[2]];
+const ANGLE_ARC = [ANGLE_LINES[0], "Click how far from the centre the dimension goes. It always measures the arc."];
 
 // ---------- form ----------
 
@@ -254,6 +255,7 @@ let picks = [];              // what was picked so far for the dimension being m
 let hover = null;            // pointer position in mm
 let snap = null;             // object snap under the pointer: { p, kind }
 let hoverLine = null;        // Angle: the line under the pointer, [a, b]
+let hoverArc = null;         // Angle: the arc under the pointer (nearestArc), when no line is
 // Tracking, like Rhino's: pause on an end and its line's continuation can be crossed with another's
 let tracked = [], trackedFor = null; // [{ p, lines }], newest last, for the drawing trackedFor
 let dwell = null, dwellAt = null;    // the timer that adds the end under the pointer
@@ -383,13 +385,26 @@ const valid = (list) => { try { makeProject({ ...read(), dims: list }); return t
 
 // The point a click would pick: the snap if there is one, else the pointer.
 const aim = () => snap?.p ?? hover;
-const angleByPoints = () => mode === "g" && picks.length > 0 && !picks[0].line;
+const angleByPoints = () => mode === "g" && Array.isArray(picks[0]); // three points: end, vertex, end
+// The angle dimension the picks so far make, placed at `at`; null until they are enough.
+function angleDim(at) {
+  const [a, b, c] = picks;
+  if (a?.arc) { // the arc's own angle, wherever the click: over the arc's middle, at the click's distance
+    const { c, a: e, sweep } = a.arc, R = (at && Math.hypot(at[0] - c[0], at[1] - c[1])) || a.arc.r;
+    const m = Math.atan2(e[1] - c[1], e[0] - c[0]) + sweep / 2;
+    return { type: "g", l1: [c, a.arc.a], l2: [c, a.arc.b], at: [c[0] + R * Math.cos(m), c[1] + R * Math.sin(m)] };
+  }
+  if (a?.line) return b ? { type: "g", l1: a.line, l2: b.line, at } : null;
+  return c ? { type: "g", l1: [b, a], l2: [b, c], at } : null;
+}
+// Angle's first click: an end or crossing under the pointer starts three points, even on a line.
+const CORNER = ["end", "int", "knot"];
 // Does the next click pick a point (so snaps apply)? Not when it picks a circle, a part or a line.
 function picksPoint() {
   if (drag) return drag.snap;
   if ("hval".includes(mode)) return true;
   if ("dr".includes(mode)) return picks.length === 1;
-  if (mode === "g") return picks.length === 0 ? !hoverLine : angleByPoints() || picks.length === 2;
+  if (mode === "g") return picks.length === 0 ? !hoverLine && !hoverArc : angleByPoints() || !!angleDim(null);
   return false;
 }
 
@@ -411,8 +426,7 @@ function pending() {
   const at = aim();
   if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
   if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at, ...(altHeld ? { one: true } : {}) };
-  if (mode === "g" && !angleByPoints() && picks.length === 2) return { type: "g", l1: picks[0].line, l2: picks[1].line, at };
-  if (mode === "g" && angleByPoints() && picks.length === 3) return { type: "g", l1: [picks[0], picks[1]], l2: [picks[0], picks[2]], at };
+  if (mode === "g") return angleDim(at);
   if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at, txt: "Text" };
   if (mode === "l" && !picks.length && altHeld) return { type: "l", at, txt: "Text" };
   return null;
@@ -448,10 +462,20 @@ function renderOverlay() {
     if (picks.length === 1 && hover && mode !== "l") dash(picks[0], aim());
   }
   if (mode === "g") {
-    for (const p of picks) if (p.line) thick(p.line); else mark(p, "#e07b00", 3);
-    if (hoverLine && !angleByPoints() && picks.length < 2) thick(hoverLine);
-    if (angleByPoints() && hover && picks.length < 3) dash(picks[0], aim());
-    if (angleByPoints() && picks.length >= 2) dash(picks[0], picks[1]);
+    const arc = (a) => {
+      const big = Math.abs(a.sweep) > Math.PI ? 1 : 0, cw = a.sweep > 0 ? 1 : 0;
+      el("path", { d: `M${a.a[0]} ${a.a[1]}A${a.r} ${a.r} 0 ${big} ${cw} ${a.b[0]} ${a.b[1]}`, fill: "none", stroke: "#e07b00", "stroke-width": 4, opacity: 0.6, "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }, gOverlay);
+      dash(a.c, a.a); dash(a.c, a.b); mark(a.c, "#e07b00", 3);
+    };
+    for (const p of picks) if (p.line) thick(p.line); else if (p.arc) arc(p.arc); else mark(p, "#e07b00", 3);
+    if (hoverLine && picks.length < 2 && !angleByPoints()) thick(hoverLine);
+    if (hoverArc && !picks.length) arc(hoverArc);
+    if (angleByPoints()) {
+      const v = picks[1] ?? aim(); // the vertex, or where it will be
+      if (hover && picks.length < 3) dash(picks.at(-1), aim());
+      if (picks.length >= 2) dash(v, picks[0]);
+      if (picks.length === 3) dash(v, picks[2]);
+    }
   }
   if (sel >= 0 && mode === "s" && !editing) {
     try { for (const g of grips(read(), sel)) mark(g.p, "#d81b60", 4, "#fff"); } catch { /* invalid style: nothing to show */ }
@@ -812,7 +836,7 @@ function redo() {
 }
 
 function prompt() {
-  const list = mode === "g" ? (angleByPoints() ? ANGLE_POINTS : ANGLE_LINES) : PROMPTS[mode];
+  const list = mode === "g" ? (angleByPoints() ? ANGLE_POINTS : picks[0]?.arc ? ANGLE_ARC : ANGLE_LINES) : PROMPTS[mode];
   setStatus(`${NAMES[mode]}: ${list[Math.min(picks.length, list.length - 1)]}${mode === "s" ? "" : " Esc: back to Select."}`);
 }
 
@@ -859,21 +883,22 @@ function click(p) {
     }
   } else if (mode === "g") {
     if (!picks.length) {
-      const line = drawing && nearestLine(drawing, p, tol());
-      picks.push(line ? { line } : p);
-    } else if (!angleByPoints() && picks.length === 1) {
+      if (hoverArc) {
+        const s = Math.abs(hoverArc.sweep) * 180 / Math.PI;
+        if (s > 179.999) return setStatus(`That arc turns ${s.toFixed(1)}°: angles of 180° and more can't be dimensioned. Click its ends and centre (three points) for the angle on the open side.`, true);
+        picks.push({ arc: hoverArc });
+      } else picks.push(hoverLine ? { line: hoverLine } : p);
+    } else if (picks[0].line && picks.length === 1) {
       const line = drawing && nearestLine(drawing, p, tol());
       if (!line) return setStatus("No straight line there. Click a straight edge.", true);
       if (!crossing(picks[0].line, line)) return setStatus("Those lines are parallel, so they make no angle. Click another line.", true);
       picks.push({ line });
     } else if (angleByPoints() && picks.length < 3) {
       if (picks.some((q) => samePoint(q, p))) return setStatus("That point was picked already. Click a different one.", true);
-      if (picks.length === 2 && !crossing([picks[0], picks[1]], [picks[0], p])) return setStatus("That point is in line with the others, so there's no angle. Click another point.", true);
+      if (picks.length === 2 && !crossing([picks[1], picks[0]], [picks[1], p])) return setStatus("That point is in line with the others, so there's no angle. Click another point.", true);
       picks.push(p);
     } else {
-      const d = angleByPoints()
-        ? { type: "g", l1: [picks[0], picks[1]], l2: [picks[0], picks[2]], at: p }
-        : { type: "g", l1: picks[0].line, l2: picks[1].line, at: p };
+      const d = angleDim(p);
       picks = [];
       commit([...dims, d]);
     }
@@ -898,10 +923,18 @@ function click(p) {
 }
 
 function updateSnap(p) {
-  hoverLine = mode === "g" && p && drawing && picks.length < 2 && !angleByPoints() && !drag ? nearestLine(drawing, p, tol()) : null;
   const on = activeKinds();
-  const from = drag ? null : ("hva".includes(mode) && picks.length === 1) || (angleByPoints() && picks.length < 3) ? picks[0] : null;
+  const first = mode === "g" && p && drawing && !picks.length && !drag;
+  const corner = first && on.some((k) => CORNER.includes(k)) && findSnap(drawing, p, tol(), { on: on.filter((k) => CORNER.includes(k)) });
+  hoverLine = mode === "g" && p && drawing && !corner && !drag && (first || (picks.length === 1 && picks[0].line)) ? nearestLine(drawing, p, tol()) : null;
+  hoverArc = first && !corner && !hoverLine ? nearestArc(drawing, p, tol()) : null;
+  const from = drag ? null : ("hva".includes(mode) && picks.length === 1) || (angleByPoints() && picks.length < 3) ? picks.at(-1) : null;
   snap = drawing && p && picksPoint() && on.length ? findSnap(drawing, p, tol(), { on, from, tracks: trackList().flatMap((t) => t.lines) }) : null;
+  // Angle's vertex: on an arc, its centre (not its midpoint or a point on it), unless at a corner
+  if (angleByPoints() && picks.length === 1 && !drag && on.includes("cen") && !CORNER.includes(snap?.kind)) {
+    const arc = nearestArc(drawing, p, tol());
+    if (arc) snap = { p: arc.c, kind: "cen" };
+  }
   // resting on an end for a moment starts tracking from it
   const at = snap?.kind === "end" ? snap.p : null;
   if (at !== dwellAt) {
@@ -991,7 +1024,7 @@ svg.addEventListener("pointerup", (e) => {
   }
   down = null;
 });
-svg.addEventListener("pointerleave", () => { if (drag) return; hover = null; snap = null; hoverLine = null; if (hot >= 0) hot = -1; renderDims(); renderOverlay(); });
+svg.addEventListener("pointerleave", () => { if (drag) return; hover = null; snap = null; hoverLine = null; hoverArc = null; if (hot >= 0) hot = -1; renderDims(); renderOverlay(); });
 svg.addEventListener("contextmenu", (e) => e.preventDefault());
 svg.addEventListener("wheel", (e) => {
   e.preventDefault();

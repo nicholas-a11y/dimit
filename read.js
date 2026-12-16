@@ -147,7 +147,7 @@ function arcOf(s) {
   let half = ((am - a0) % TAU + TAU) % TAU; // a -> m counter-clockwise
   let sweep = ((ab - a0) % TAU + TAU) % TAU || TAU;
   if (half > sweep) sweep -= TAU; // m isn't on the counter-clockwise way: it turns clockwise
-  return { c, r, a0, sweep };
+  return { c, r, a0, sweep, a, b }; // a, b: the end points
 }
 
 // Fixed snaps, circles and arcs of one shape's segments, appended to g.
@@ -629,6 +629,35 @@ export function nearestCircle(drawing, p, tol) {
     }
   }
   return best;
+}
+
+/**
+ * The arc whose outline is nearest p (within tol), joined with the arcs of the same circle that run
+ * on from it (a long arc is saved as several Bezier pieces): { c, r, sweep, a, b }, from end a to
+ * end b, sweep in radians (signed). The centre is the longest piece's. null if none.
+ */
+export function nearestArc(drawing, p, tol) {
+  let hit = null, item = null, bestD = tol;
+  for (const it of drawing.items) for (const a of it.arcs) {
+    const edge = Math.abs(Math.sqrt(dist2(p, a.c)) - a.r);
+    if (edge <= bestD && onArc(a, angleOf(a.c, p))) { bestD = edge; hit = a; item = it; }
+  }
+  if (!hit) return null;
+  const e = Math.max(0.005 * hit.r, 0.01);
+  const same = (b) => Math.abs(b.r - hit.r) < e && Math.sqrt(dist2(b.c, hit.c)) < e && Math.sign(b.sweep) === Math.sign(hit.sweep);
+  const close = (u, v) => dist2(u, v) < 1e-6;
+  const run = [hit];
+  let a = hit.a, b = hit.b, sweep = hit.sweep;
+  for (let grown = true; grown && Math.abs(sweep) < TAU - 1e-6;) {
+    grown = false;
+    for (const q of item.arcs) {
+      if (run.includes(q) || !same(q)) continue;
+      if (close(q.a, b)) { b = q.b; sweep += q.sweep; run.push(q); grown = true; }
+      else if (close(q.b, a)) { a = q.a; sweep += q.sweep; run.push(q); grown = true; }
+    }
+  }
+  const longest = run.reduce((x, y) => (Math.abs(y.sweep) > Math.abs(x.sweep) ? y : x));
+  return { c: longest.c, r: longest.r, sweep, a, b };
 }
 
 /** The straight segment nearest p (within tol), as [a, b]; null if none. */
