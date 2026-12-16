@@ -27,7 +27,7 @@ const PROMPTS = {
 };
 const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
 const ANGLE_POINTS = [ANGLE_LINES[0], "Click the vertex: the corner, or an arc's centre.", "Click the other end.", ANGLE_LINES[2]];
-const ANGLE_ARC = [ANGLE_LINES[0], "Click how far from the centre the dimension goes. It always measures the arc."];
+const ANGLE_ARC = [ANGLE_LINES[0], "Click where the dimension goes: on the arc's side, the arc's angle; on the open side, the rest of the turn."];
 
 // ---------- form ----------
 
@@ -389,10 +389,15 @@ const angleByPoints = () => mode === "g" && Array.isArray(picks[0]); // three po
 // The angle dimension the picks so far make, placed at `at`; null until they are enough.
 function angleDim(at) {
   const [a, b, c] = picks;
-  if (a?.arc) { // the arc's own angle, wherever the click: over the arc's middle, at the click's distance
+  if (a?.arc) {
+    // The lines to its ends split the view in two: on the arc's side, the arc's angle; on the open
+    // side, the rest of the turn. Placed over the middle of that side, at the click's distance.
     const { c, a: e, sweep } = a.arc, R = (at && Math.hypot(at[0] - c[0], at[1] - c[1])) || a.arc.r;
-    const m = Math.atan2(e[1] - c[1], e[0] - c[0]) + sweep / 2;
-    return { type: "g", l1: [c, a.arc.a], l2: [c, a.arc.b], at: [c[0] + R * Math.cos(m), c[1] + R * Math.sin(m)], ...(Math.abs(sweep) > Math.PI ? { reflex: true } : {}) };
+    const a0 = Math.atan2(e[1] - c[1], e[0] - c[0]), TAU = 2 * Math.PI;
+    const t = at && R > 1e-9 ? ((Math.sign(sweep) * (Math.atan2(at[1] - c[1], at[0] - c[0]) - a0)) % TAU + TAU) % TAU : 0;
+    const onArc = t <= Math.abs(sweep), m = a0 + sweep / 2 + (onArc ? 0 : Math.PI);
+    const long = onArc ? Math.abs(sweep) > Math.PI : Math.abs(sweep) < Math.PI;
+    return { type: "g", l1: [c, a.arc.a], l2: [c, a.arc.b], at: [c[0] + R * Math.cos(m), c[1] + R * Math.sin(m)], ...(long ? { reflex: true } : {}) };
   }
   const d = a?.line ? (b ? { type: "g", l1: a.line, l2: b.line, at } : null) : c ? { type: "g", l1: [b, a], l2: [b, c], at } : null;
   return d && at && opposite(d) ? { ...d, reflex: true } : d;
