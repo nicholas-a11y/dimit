@@ -100,6 +100,12 @@ The ranges are given in mm; in inches they're the same lengths. Every field appl
 - **Units:** mm or inches, numbers only (`80.0`, `Ø8.0`, `R6.0`, or `3.150`, `Ø0.315`, `R0.236`), and degrees for angles (`45.0°`). Choose with **Units** at the start of the style row. Switching converts the style's lengths (text size, arrow, gap, overshoot, offset) and sets 3 decimals for inches or 1 for mm. The drawing itself doesn't change: LightBurn files are always in mm.
   - The choice is remembered. A LightBurn project file doesn't say which units LightBurn shows, so on a first visit the tool starts in mm, unless the web tool entry's **User agent suffix** (Web Tools > Manage User Tools) contains `units=in`.
 
+## Privacy
+
+Your files never leave your computer. Everything happens in the page, in your browser: the project you open is read there, and the file you send goes straight from the page to LightBurn or MillMage (or to your Downloads folder in an ordinary browser). Only the page itself comes from the website. It uploads nothing, makes no other network requests, and has no analytics or cookies.
+
+The browser remembers your style, snap settings, toolbar position and title block (including its logo) on your computer, for next time. Clearing the site's data in your browser removes them.
+
 ## Files
 
 | File | What it is |
