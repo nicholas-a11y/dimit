@@ -140,3 +140,7 @@ The page can't tell which program it's running in, so the wording follows the pr
 - PDF text uses Helvetica, whatever the font setting; characters outside Western European (Windows-1252) print as `?`. Text from the part (LightBurn text outlines) prints as outlines.
 - Mirrored projects (MirrorX/MirrorY) are loaded, but you get a warning: check the result.
 - QR codes, barcodes and other special shapes are drawn from their saved outline when there is one; otherwise they're skipped and listed in the status bar.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
