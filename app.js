@@ -396,7 +396,8 @@ function picksPoint() {
 function sizeDims(it) {
   const off = (Number(form.elements.offset.value) || 0) * UNITS[units];
   const [x0, y0, x1, y1] = it.box, out = [];
-  if (x1 - x0 > 1e-6) out.push({ type: "h", p1: [x0, y0], p2: [x1, y0], at: [(x0 + x1) / 2, y0 - off], edge: y0 });
+  // the width above the part and the height on its left, so both values read on the outside
+  if (x1 - x0 > 1e-6) out.push({ type: "h", p1: [x0, y1], p2: [x1, y1], at: [(x0 + x1) / 2, y1 + off], edge: y1 });
   if (y1 - y0 > 1e-6) out.push({ type: "v", p1: [x0, y0], p2: [x0, y1], at: [x0 - off, (y0 + y1) / 2], edge: x0 });
   return out;
 }

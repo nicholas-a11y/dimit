@@ -14,7 +14,7 @@
 // for each kind, which shapes come first, then the arrowheads, then the text. A group only counts
 // when drawing the dimension read from it gives the group again, shape for shape, within 0.01 mm.
 
-import { DEFAULTS, UNITS, ARROW_STYLES, checkOptions, dimShapes, readTag, gapCode, value, withTextWidth, LINE, PAD } from "./tool.js";
+import { DEFAULTS, UNITS, ARROW_STYLES, checkOptions, dimShapes, readTag, gapCode, value, withTextWidth, followEdge, LINE, PAD } from "./tool.js";
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -127,7 +127,10 @@ function linearCandidates(tag, pre, tips, S, offset) {
     const ps = [q1, q2];
     for (const e of ext) { const i = len(sub(e.F, q1)) <= len(sub(e.F, q2)) ? 0 : 1; ps[i] = e.p; }
     const at = mid(q1, q2), d = { type: tag.type, p1: ps[0], p2: ps[1], at, extend: ext[0]?.extend };
-    if (tag.edge) d.edge = (tag.type === "h" ? at[1] : at[0]) + offset;
+    if (tag.edge) { // the part is on the side of the line its extension lines start from
+      const i = tag.type === "h" ? 1 : 0, from = (ps[0][i] + ps[1][i]) / 2;
+      d.edge = at[i] + (from > at[i] ? offset : -offset);
+    }
     return d;
   });
 }
@@ -344,7 +347,7 @@ export function recognise(drawing, options = {}) {
       decimals: t.decimals ?? cur.decimals, textSize: S.textSize / U, gap: S.gap / U,
       arrow: (S.arrow ?? cur.arrow) / U, extend: (S.extend ?? cur.extend) / U, offset: offset / U,
     });
-    if (d.edge !== undefined) d.at = d.type === "h" ? [d.at[0], d.edge - offset] : [d.edge - offset, d.at[1]];
+    Object.assign(d, followEdge(d, offset));
     let drawn;
     try {
       drawn = inkW === undefined ? dimShapes(o, d) : withTextWidth(inkW, () => dimShapes(o, d));

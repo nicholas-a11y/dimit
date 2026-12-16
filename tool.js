@@ -24,7 +24,8 @@
 //        make several lines.
 //   to   [dx, dy]: the text moved by this much from its usual place (h, v, a, g)
 //   edge the part's edge (y for h, x for v), from Overall size: the dimension line then follows the
-//        offset option, at edge - offset. Dragging the line takes it off.
+//        offset option, at edge - offset (below or left of the edge) or edge + offset (above or right,
+//        whichever side the line is on). Dragging the line takes it off.
 //
 // options.tb (JSON, see titleblock.js): the title block. With on and send, the frame and title
 // block are added as one more group, on the same layer, placed around the part (tb.box) and the
@@ -39,9 +40,9 @@ export const FILE_NAME = "dimensions.lbrn2";
 
 // An example: a few dimensions of the sample part in sample-part.js (the page starts with both).
 export const SAMPLE_DIMS = [
-  { type: "h", p1: [60, 75], p2: [140, 75], at: [100, 70], edge: 75 },
+  { type: "h", p1: [60, 125], p2: [140, 125], at: [100, 130], edge: 125 },
   { type: "v", p1: [60, 75], p2: [60, 125], at: [55, 100], edge: 60 },
-  { type: "d", c: [75, 110], r: 4, at: [62, 134] },
+  { type: "d", c: [75, 110], r: 4, at: [80, 92] },
   { type: "r", c: [125, 90], r: 6, at: [150, 70] },
   { type: "a", p1: [95, 95], p2: [115, 115], at: [96, 123] },
   { type: "g", l1: [[95, 95], [115, 95]], l2: [[95, 95], [115, 115]], at: [109, 99] },
@@ -78,7 +79,7 @@ export const DEFAULTS = {
   arrow: 3,         // arrowhead length, mm (the size of a dot or tick)
   arrowStyle: "arrow", // one of ARROW_STYLES
   gap: 2,           // gap between the part and an extension line, mm
-  extend: 1.5,      // how far extension lines run past the dimension line, mm
+  extend: 2,        // how far extension lines run past the dimension line, mm
   offset: 5,        // distance of "overall size" dimensions from the part edge, mm
   dims: JSON.stringify(SAMPLE_DIMS),
   tb: JSON.stringify(TB_DEFAULTS),
@@ -153,8 +154,7 @@ function check(o) {
   };
   // Overall size dimensions sit at the offset from the part's edge.
   const offset = mm("offset", 0, 1000);
-  dims = dims.map((d) => d.edge === undefined ? d
-    : { ...d, at: d.type === "h" ? [d.at[0], d.edge - offset] : [d.edge - offset, d.at[1]] });
+  dims = dims.map((d) => followEdge(d, offset));
   const arrowStyle = String(o.arrowStyle ?? "arrow");
   if (!ARROW_STYLES[arrowStyle]) throw new Error(`arrowStyle must be one of ${Object.keys(ARROW_STYLES).join(", ")}`);
   const font = String(o.font ?? "").trim();
@@ -202,6 +202,15 @@ export function measure(d) {
 /** The measurement as shown: the value (lengths in `units`), with Ø, R or °. Empty for a leader. */
 export const value = (d, decimals, units = "mm") =>
   d.type === "l" ? "" : (d.type === "d" ? "Ø" : d.type === "r" ? "R" : "") + format(measure(d) / (d.type === "g" ? 1 : UNITS[units]), decimals) + (d.type === "g" ? "°" : "");
+
+/** An Overall size dimension (one with an edge) placed at the offset from its edge, on the side its
+ * line is on (below or left when it's on the edge). Others are returned as they are. */
+export function followEdge(d, offset) {
+  if (d.edge === undefined) return d;
+  const i = d.type === "h" ? 1 : 0, side = d.at[i] > d.edge ? 1 : -1, at = [...d.at];
+  at[i] = d.edge + side * offset;
+  return { ...d, at };
+}
 
 /** The text of a dimension: its own text (with <> replaced by the measurement), or the measurement. */
 export const label = (d, decimals, units = "mm") =>
