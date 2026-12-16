@@ -47,7 +47,7 @@ const showArrowPic = () => $("arrowPic").replaceChildren(icon("head-" + form.ele
 }
 const STYLE_KEY = "dimit-style";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(STYLE_KEY) ?? "{}"); } catch { return {}; } })();
-for (const [k, v] of Object.entries({ ...DEFAULTS, ...saved, dims: DEFAULTS.dims })) {
+for (const [k, v] of Object.entries({ ...DEFAULTS, ...saved, dims: DEFAULTS.dims, mirror: "" })) {
   const el = form.elements[k];
   if (el) el.type === "checkbox" ? (el.checked = v) : (el.value = v);
 }
@@ -84,7 +84,7 @@ form.addEventListener("submit", (e) => e.preventDefault());
 form.addEventListener("input", (e) => {
   if (e.target.name === "units") { changeUnits(e.target.value); showUnits(); }
   if (e.target.name !== "dims" && e.target.name !== "tb") {
-    const { dims, tb, ...style } = read();
+    const { dims, tb, mirror, ...style } = read();
     localStorage.setItem(STYLE_KEY, JSON.stringify(style));
   }
   if (e.target.name === "arrowStyle") showArrowPic();
@@ -1031,7 +1031,7 @@ let pageDims = new Map(); // page index -> { dims, history, future, fileDims } o
 // Send leaves them out unless they've changed. keys: each one as JSON; style: the style then.
 let fileDims = { keys: new Set(), style: "" };
 const dimKey = ({ pWas: _w, ...d }) => JSON.stringify(d);
-const styleKey = () => { const { dims: _d, tb: _t, ...st } = read(); return JSON.stringify(st); };
+const styleKey = () => { const { dims: _d, tb: _t, mirror: _m, ...st } = read(); return JSON.stringify(st); };
 
 // Take on the style of the dimensions read from a file (lengths in mm, as recognise() gives them).
 // Returns true if the style changed.
@@ -1050,7 +1050,7 @@ function adoptStyle(st) {
   if (ARROW_STYLES[st.arrowStyle]) f.arrowStyle.value = st.arrowStyle;
   if (Number.isInteger(st.decimals)) f.decimals.value = st.decimals;
   showArrowPic();
-  const { dims: _d, tb: _t, ...style } = read();
+  const { dims: _d, tb: _t, mirror: _m, ...style } = read();
   localStorage.setItem(STYLE_KEY, JSON.stringify(style));
   return styleKey() !== before;
 }
@@ -1094,6 +1094,7 @@ function load(text, name, page) {
   }
   loaded = { text, name };
   drawing = d; picks = []; sel = -1; hot = -1; drag = null;
+  form.elements.mirror.value = d.mirror; // sent mirrored back, if the project is
   document.title = `${name}: Dimension it`;
   $("empty").hidden = true;
   showPages(d);
@@ -1107,7 +1108,6 @@ function load(text, name, page) {
   if (fromTool.failed) notes.push(`${n(fromTool.failed, "dimension")} from this tool changed in ${appName()} since, shown as drawing`);
   const sk = Object.entries(d.skipped).map(([t, n]) => `${n} × ${t}`);
   if (sk.length) notes.push(`not shown: ${sk.join(", ")}`);
-  if (d.mirrored) notes.push("this project is mirrored (MirrorX/MirrorY): check that the dimensions line up");
   const found = [d.info.notes && "notes", defaultMaterialLayer(d.info) && "material"].filter(Boolean);
   const tbNote = found.length && tb.on ? ` Title block: ${found.join(" and ")} taken from the project.` : "";
   setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}.${back || " Choose a dimension type above."}${pageNote(d)}${tbNote}`, notes.length > 0);
@@ -1241,6 +1241,7 @@ function openExample() {
   dims = JSON.parse(DEFAULTS.dims); history = []; future = [];
   picks = []; sel = -1; hot = -1; drag = null;
   drawing = readDrawing(samplePartFile());
+  form.elements.mirror.value = drawing.mirror;
   document.title = "Demo: Dimension it";
   $("empty").hidden = true;
   showPages(drawing); showAppName();

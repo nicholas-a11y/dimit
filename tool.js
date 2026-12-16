@@ -31,7 +31,7 @@
 // block are added as one more group, on the same layer, placed around the part (tb.box) and the
 // dimensions at the largest standard scale that fits the page.
 
-import { group, layer, pathFrom, polyline, project, text } from "./lib/build.js";
+import { group, layer, multiply, pathFrom, polyline, project, text } from "./lib/build.js";
 import { toLbrn2 } from "./lib/write.js";
 import { validate } from "./lib/validate.js";
 import { TB_DEFAULTS, checkTitleBlock, sheetShapes } from "./titleblock.js";
@@ -81,6 +81,7 @@ export const DEFAULTS = {
   gap: 2,           // gap between the part and an extension line, mm
   extend: 2,        // how far extension lines run past the dimension line, mm
   offset: 5,        // distance of "overall size" dimensions from the part edge, mm
+  mirror: "",       // the project's MirrorX/MirrorY ("", "x", "y" or "xy"): set from the opened project
   dims: JSON.stringify(SAMPLE_DIMS),
   tb: JSON.stringify(TB_DEFAULTS),
 };
@@ -161,8 +162,10 @@ function check(o) {
   if (!font) throw new Error("font can't be empty");
   const tb = checkTitleBlock(o.tb ?? TB_DEFAULTS);
   tb.values = { ...tb.values, units }; // the title block always names the units the numbers are in
+  const mirror = String(o.mirror ?? "");
+  if (!["", "x", "y", "xy"].includes(mirror)) throw new Error('mirror must be "", "x", "y" or "xy"');
   return {
-    layer: lay, decimals, units, font, dims, arrowStyle, tb,
+    layer: lay, decimals, units, font, dims, arrowStyle, tb, mirror,
     textSize: mm("textSize", 0.5, 100), arrow: mm("arrow", 0, 50), gap: mm("gap", 0, 50), extend: mm("extend", 0, 50),
   };
 }
@@ -545,19 +548,39 @@ export function dimensionShapes(options = {}) {
   return { o, dimShapes: o.dims.map((d) => group(build(o, d).shapes)) };
 }
 
-export function makeProject(options = {}) {
+/**
+ * The project: the dimensions (and sent title block) as the user sees them. With `inProject`, in the
+ * opened project's own coordinates instead (mirrored for a project with MirrorX/MirrorY), as sent.
+ */
+export function makeProject(options = {}, { inProject = false } = {}) {
   const o = check({ ...DEFAULTS, ...options });
   const p = project();
   p.layers.push(layer(o.layer)); // Tool for T1/T2, Line otherwise (the writer picks); import keeps only the number
   const { dimShapes, sheet } = build_(o);
   p.shapes.push(...dimShapes);
   if (sheet && o.tb.send) p.shapes.push({ ...group(sheet.shapes), powerScale: 99 + SHEET_TAG / 10000 });
+  if (inProject && o.mirror) p.shapes = p.shapes.map(mirrored(o.mirror));
   return p;
 }
 
+// A project saved for a device whose origin is on the right (MirrorX) or at the back (MirrorY)
+// keeps its coordinates but is shown mirrored, and LightBurn draws its text upright anyway. The
+// dimensions are laid out as the user sees them; this turns them into the project's coordinates:
+// shapes mirrored (S·T), each text at its mirrored anchor with its rotation negated per mirrored
+// axis and the same alignment (S·T·S), and a group's own transform conjugated (S·G·S), which
+// leaves the same rules for what's inside it.
+const mirrored = (axes) => {
+  const S = [axes.includes("x") ? -1 : 1, 0, 0, axes.includes("y") ? -1 : 1, 0, 0];
+  const conj = (shape) => shape.type === "Group"
+    ? { ...shape, transform: multiply(multiply(S, shape.transform), S), children: shape.children.map(conj) }
+    : shape.type === "Text" ? { ...shape, transform: multiply(multiply(S, shape.transform), S) }
+    : { ...shape, transform: multiply(S, shape.transform) };
+  return conj;
+};
+
 /** The file to hand over. Throws if there's nothing to send or it fails the static check. */
 export function makeFile(options = {}) {
-  const p = makeProject(options);
+  const p = makeProject(options, { inProject: true });
   if (!p.shapes.length) throw new Error("Add a dimension first (or turn on Send title block to LightBurn).");
   const file = toLbrn2(p);
   const { errors } = validate(file);

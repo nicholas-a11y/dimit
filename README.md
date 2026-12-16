@@ -130,6 +130,10 @@ Serve the folder with any static web server (ES modules don't load from `file://
 
 Pushing to `main` deploys automatically with Cloudflare Workers Builds (deploy command `npx wrangler deploy`). A new page file must also be added to `.assetsignore`, or it won't be served.
 
+## Device origin
+
+A project saved for a laser whose origin isn't at the front left (back left, front right or back right) is shown mirrored in LightBurn, with its text upright. The page shows it the same way, and sends the dimensions so they land as you placed them, their text the right way up and on the right side of each line.
+
 ## MillMage
 
 MillMage 1.0 runs the tool from its Web Tools menu, as LightBurn does. Send works the same way: hold **Shift** so the dimensions keep their position (without it they're centred). They keep their layer (T1 by default, a tool layer in MillMage too) and aren't part of any operation, so they're never machined. MillMage imports at once, without asking Import or Open. MillMage keeps the tag too: save the project, open it here again, and the dimensions come back as dimensions.
@@ -144,7 +148,6 @@ The page can't tell which program it's running in, so the wording follows the pr
 - Snapping to text outlines and bitmap frames.
 - Text that doesn't fit between short extension lines (the arrows flip outside, but the text stays centred).
 - PDF text uses Helvetica, whatever the font setting; characters outside Western European (Windows-1252) print as `?`. Text from the part (LightBurn text outlines) prints as outlines.
-- Mirrored projects (MirrorX/MirrorY) are loaded, but you get a warning: check the result.
 - QR codes, barcodes and other special shapes are drawn from their saved outline when there is one; otherwise they're skipped and listed in the status bar.
 
 ## Licence

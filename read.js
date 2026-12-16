@@ -199,7 +199,12 @@ export function readDrawing(text, page) {
   try { root = parseXml(text).children.find((c) => /^(LightBurn|MillMage)/.test(c.tag)); } catch (e) { throw new Error("This isn't a LightBurn or MillMage project file (the XML couldn't be read)."); }
   if (!root || !/^(LightBurn(Project|Shapes)|MillMageProject)$/.test(root.tag)) throw new Error("This isn't a LightBurn (.lbrn2) or MillMage (.mage) project file.");
   const app = root.tag === "MillMageProject" ? "MillMage" : "LightBurn";
-  const mirrored = root.attrs?.MirrorX === "True" || root.attrs?.MirrorY === "True";
+  // A project for a device whose origin is on the right (MirrorX) or at the back (MirrorY) keeps its
+  // coordinates but is shown mirrored, with its text drawn upright. It's read as it's shown: every
+  // point mirrored by S, and each text's placement S·T·S (its anchor mirrored, its rotation negated
+  // per mirrored axis), which is also how tool.js writes it back.
+  const mirror = (root.attrs?.MirrorX === "True" ? "x" : "") + (root.attrs?.MirrorY === "True" ? "y" : "");
+  const S = [mirror.includes("x") ? -1 : 1, 0, 0, mirror.includes("y") ? -1 : 1, 0, 0];
 
   const lists = new Map(); // VertID/PrimID -> parsed lists
   const skipped = {};
@@ -356,7 +361,7 @@ export function readDrawing(text, page) {
   const pick = Number.isInteger(page) ? page : Number.isInteger(current) ? current : 0;
   const pageIndex = pick >= 0 && pick < pages.length ? pick : 0;
   // a page group's own XForm is the identity, but apply it anyway
-  const pageXf = pageIndex ? xformOf(groups[pageIndex - 1]) : IDENTITY;
+  const pageXf = mul(S, pageIndex ? xformOf(groups[pageIndex - 1]) : IDENTITY);
 
   // Top-level groups with a Power Scale, member by member, for recognise.js: paths as segments,
   // text as its string, size, font, alignment and placement (all in project coordinates).
@@ -367,7 +372,7 @@ export function readDrawing(text, page) {
       const layer = layerOf(c);
       if (c.attrs.Type === "Text") {
         return [{ type: "Text", layer, str: c.attrs.Str ?? "", size: num(c.attrs.H), font: String(c.attrs.Font ?? "").split(",")[0],
-          ah: Number(c.attrs.Ah ?? 0), av: Number(c.attrs.Av ?? 0), m: mul(t, xformOf(c)) }];
+          ah: Number(c.attrs.Ah ?? 0), av: Number(c.attrs.Av ?? 0), m: mul(mul(t, xformOf(c)), S) }];
       }
       if (c.attrs.Type !== "Path") return [{ type: c.attrs.Type }]; // not something this tool writes
       const g = { segs: [], snaps: [], circles: [], arcs: [], texts: [] };
@@ -391,7 +396,7 @@ export function readDrawing(text, page) {
   });
 
   const box = boxOf(items.flatMap((i) => [[i.box[0], i.box[1]], [i.box[2], i.box[3]]]));
-  return { app, items, box, skipped, mirrored, pages, page: pageIndex, info: projectInfo(root), tagged };
+  return { app, items, box, skipped, mirror, pages, page: pageIndex, info: projectInfo(root), tagged };
 }
 
 // A shape's layer number: CutIndex in LightBurn, LayerIndex in MillMage.
