@@ -210,7 +210,8 @@ export function readDrawing(text, page) {
   const skipped = {};
   const items = [];
 
-  // Geometry of one shape, appended to `g` ({ segs, snaps, circles, texts }).
+  // Geometry of one shape, appended to `g` ({ segs, snaps, circles, arcs, texts }); texts holds
+  // bitmap frames, which are drawn but not snapped to.
   function walk(node, m, g, layerOverride) {
     const type = node.attrs.Type;
     const t = mul(m, xformOf(node));
@@ -326,12 +327,14 @@ export function readDrawing(text, page) {
         break;
       }
       case "Text": {
-        // Drawn from LightBurn's saved outline (BackupPath), when there is one; not snapped to.
+        // LightBurn's saved outline (BackupPath), when there is one: snapped to like a path, as if
+        // converted to path; its segments carry text: true (the PDF draws them thinner). Its XForm is
+        // already in page coordinates (enclosing groups applied), so only the page's is added.
         const bp = child(node, "BackupPath");
         if (bp) {
-          const sub = { segs: [], snaps: [], circles: [], arcs: [], texts: [] };
-          walk({ ...bp, attrs: { ...bp.attrs, Type: "Path" } }, m, sub, layer);
-          g.texts.push(...sub.segs);
+          const first = g.segs.length;
+          walk({ ...bp, attrs: { ...bp.attrs, Type: "Path" } }, pageXf, g, layer);
+          for (const s of g.segs.slice(first)) s.text = true;
         } else skipped["Text without outline"] = (skipped["Text without outline"] ?? 0) + 1;
         break;
       }
@@ -628,7 +631,7 @@ export function nearestCircle(drawing, p, tol) {
   return best;
 }
 
-/** The straight segment nearest p (within tol), as [a, b]; null if none. Text outlines don't count. */
+/** The straight segment nearest p (within tol), as [a, b]; null if none. */
 export function nearestLine(drawing, p, tol) {
   let best = null, bestD = tol;
   for (const it of drawing.items) {

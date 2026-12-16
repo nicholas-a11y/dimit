@@ -54,6 +54,8 @@ The bar at the bottom works like Rhino's object snaps. A red square and a label 
 
 The nearest snap within 10 screen pixels wins. Arcs are recognised in Bezier segments that are circular (rounded rectangle corners, slots, fillets), and their centre and midpoint are exact.
 
+**Text snaps like any shape, with no need to convert it to path.** The page uses the outline of the letters that LightBurn saves with each text. Text that has never been saved in LightBurn (from another program) has no outline: it isn't shown, and the status bar counts it.
+
 The dimensions use the coordinates in the saved file. If you move the part after saving, save again and reopen it here.
 
 ### Title block (frame and title block)
@@ -145,7 +147,7 @@ The page can't tell which program it's running in, so the wording follows the pr
 - Arc length, ordinate and rotated dimensions; centre marks.
 - Leaders with more than one bend.
 - Tolerances, prefixes and suffixes as a style (use the text, e.g. `<> ±0.1`).
-- Snapping to text outlines and bitmap frames.
+- Snapping to bitmap frames.
 - Text that doesn't fit between short extension lines (the arrows flip outside, but the text stays centred).
 - PDF text uses Helvetica, whatever the font setting; characters outside Western European (Windows-1252) print as `?`. Text from the part (LightBurn text outlines) prints as outlines.
 - QR codes, barcodes and other special shapes are drawn from their saved outline when there is one; otherwise they're skipped and listed in the status bar.

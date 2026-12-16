@@ -60,8 +60,9 @@ export function makePdf(options, drawing, logo = null) {
   const [fx0, fy0, fx1, fy1] = L.frame;
   pg.save().clip(fx0, fy0, fx1, fy1);
   for (const it of drawing?.items ?? []) {
-    pg.style(LINE.part).path(it.segs.map((s) => seg(s, M)));
-    if (it.texts.length) pg.style(LINE.text, 0.4).path(it.texts.map((s) => seg(s, M)));
+    const text = [...it.segs.filter((s) => s.text), ...it.texts];
+    pg.style(LINE.part).path(it.segs.filter((s) => !s.text).map((s) => seg(s, M)));
+    if (text.length) pg.style(LINE.text, 0.4).path(text.map((s) => seg(s, M)));
   }
   pg.style(LINE.dims);
   for (const s of dimShapes) shape(s, M);
