@@ -3,11 +3,20 @@
 // gives the larger scale, inside a plain frame.
 
 import { PdfPage } from "./pdf.js";
-import { boxOfShapes, dimensionShapes, union } from "./tool.js";
+import { LAYER_COLOURS, boxOfShapes, dimensionShapes, union } from "./tool.js";
 import { FIELDS, PAGES, layoutSheet, sheetShapes } from "./titleblock.js";
 
 const LINE = { part: 0.35, text: 0.18, dims: 0.18, sheet: 0.25, frame: 0.5 };
 const mul = (m, k) => [m[0] * k[0] + m[2] * k[1], m[1] * k[0] + m[3] * k[1], m[0] * k[2] + m[2] * k[3], m[1] * k[2] + m[3] * k[3], m[0] * k[4] + m[2] * k[5] + m[4], m[1] * k[4] + m[3] * k[5] + m[5]];
+// A layer's colour for paper: as LightBurn shows it, but light colours (yellow, light cyan, light
+// grey) darkened until they read on white.
+export function paperColour(layer) {
+  const hex = LAYER_COLOURS[layer] ?? "#000000", c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const lin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const Y = 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const k = Y > 0.3 ? (0.3 / Y) ** (1 / 2.2) : 1;
+  return c.map((v) => v * k);
+}
 const at = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
 
 /** The sheet settings used for printing, from the options' title block. */
@@ -26,10 +35,11 @@ export function printSheet(tb, box) {
  *   options: the tool's options (as makeProject takes them)
  *   drawing: readDrawing()'s result, or null
  *   logo:    { bytes, wpx, hpx } (a JPEG) or null
+ *   colour:  true: the part and the dimensions in their layers' colours; false: all black
  * Returns { bytes, layout } (layout: the sheet, for the scale and page). Throws on bad options or
  * when there is nothing to print.
  */
-export function makePdf(options, drawing, logo = null) {
+export function makePdf(options, drawing, logo = null, { colour = false } = {}) {
   const { o, dimShapes } = dimensionShapes(options);
   const box = union(drawing?.box ?? null, boxOfShapes(dimShapes));
   if (!box) throw new Error("Open a project or add a dimension first.");
@@ -61,10 +71,17 @@ export function makePdf(options, drawing, logo = null) {
   pg.save().clip(fx0, fy0, fx1, fy1);
   for (const it of drawing?.items ?? []) {
     const text = [...it.segs.filter((s) => s.text), ...it.texts];
+    if (colour) {
+      // one path per layer, in that layer's colour (a group can hold several)
+      const byLayer = (list) => list.reduce((m, s) => m.set(s.layer, [...(m.get(s.layer) ?? []), s]), new Map());
+      for (const [l, list] of byLayer(it.segs.filter((s) => !s.text))) pg.style(LINE.part, paperColour(l)).path(list.map((s) => seg(s, M)));
+      for (const [l, list] of byLayer(text)) pg.style(LINE.text, paperColour(l)).path(list.map((s) => seg(s, M)));
+      continue;
+    }
     pg.style(LINE.part).path(it.segs.filter((s) => !s.text).map((s) => seg(s, M)));
     if (text.length) pg.style(LINE.text, 0.4).path(text.map((s) => seg(s, M)));
   }
-  pg.style(LINE.dims);
+  pg.style(LINE.dims, colour ? paperColour(o.layer) : 0);
   for (const s of dimShapes) shape(s, M);
   pg.restore();
 

@@ -43,8 +43,11 @@ export class PdfPage {
     this.ops = [`${PT.toFixed(8)} 0 0 ${PT.toFixed(8)} 0 0 cm`, "1 J 1 j"];
     this.images = [];
   }
-  /** Line width (mm) and grey (0 black, 1 white) for what follows. */
-  style(lineWidth, grey = 0) { this.ops.push(`${n(lineWidth)} w ${n(grey)} G ${n(grey)} g`); return this; }
+  /** Line width (mm) and colour for what follows: a grey (0 black, 1 white) or [r, g, b] (0-1). */
+  style(lineWidth, colour = 0) {
+    const c = Array.isArray(colour) ? colour.map(n).join(" ") : n(colour), [S, F] = Array.isArray(colour) ? ["RG", "rg"] : ["G", "g"];
+    this.ops.push(`${n(lineWidth)} w ${c} ${S} ${c} ${F}`); return this;
+  }
   save() { this.ops.push("q"); return this; }
   restore() { this.ops.push("Q"); return this; }
   /** Clip what follows (until restore) to a rectangle. */

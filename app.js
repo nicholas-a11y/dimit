@@ -679,7 +679,7 @@ world.insertBefore(gSheet, gDims);
 function renderSheet() {
   gSheet.replaceChildren();
   const sh = tb.on ? safeSheet() : null;
-  $("tbScale").textContent = sh ? `Scale ${scaleLabel(sh.layout.scale)} (the largest standard scale that fits ${PAGES[tb.page].name}).` : "";
+  $("tbScale").textContent = sh ? `Scale ${scaleLabel(sh.layout.scale)} (the largest standard scale that fits ${PAGES[tb.page].name}).` : pdfScaleHint();
   if (!sh) return;
   const L = sh.layout, a = L.toWorld([0, 0]), b = L.toWorld([L.W, L.H]);
   el("rect", { x: a[0], y: a[1], width: b[0] - a[0], height: b[1] - a[1], fill: "none", stroke: "#bbb", "stroke-dasharray": "6 4", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gSheet);
@@ -1230,9 +1230,22 @@ $("send").addEventListener("click", (e) => {
 // ---------- PDF ----------
 // The sheet: part, dimensions and (if on) the title block, at the largest standard scale that fits.
 
-function pdfHint(dimShapes) {
+// Colour (the layers' colours, as in LightBurn) or black only, from the menu beside PDF; remembered.
+const PDF_KEY = "dimit.pdfColour";
+let pdfColour = (() => { try { return localStorage.getItem(PDF_KEY) !== "0"; } catch { return true; } })();
+let pdfShapes = [];
+// Without the title block: the page and scale the PDF will use (turned whichever way gives the larger scale).
+function pdfScaleHint() {
+  const box = union(drawing?.box ?? null, boxOfShapes(pdfShapes));
+  if (!box) return "";
+  try { const sh = printSheet({ ...TB_DEFAULTS, ...tb }, box); return `Without the title block: ${PAGES[sh.tb.page].name}, scale ${scaleLabel(sh.layout.scale)}.`; } catch { return ""; }
+}
+
+function pdfHint(dimShapes = pdfShapes) {
+  pdfShapes = dimShapes;
+  if (!tb.on) $("tbScale").textContent = pdfScaleHint();
   const box = union(drawing?.box ?? null, boxOfShapes(dimShapes));
-  const pdfTip = "Save a PDF of the part and its dimensions at scale";
+  const pdfTip = `Save a PDF of the part and its dimensions at scale, ${pdfColour ? "in the layers' colours" : "in black only"} (▾ for the other)`;
   if (!box) { $("pdf").title = pdfTip; return; }
   let sh;
   try { sh = printSheet({ ...TB_DEFAULTS, ...tb }, box); } catch { $("pdf").title = pdfTip; return; }
@@ -1261,9 +1274,43 @@ const pdfName = () => {
 
 // In LightBurn's browser a download is handed to LightBurn (which would import the PDF), so the
 // file is saved through the Save dialog there; other browsers download it if they have no dialog.
-$("pdf").addEventListener("click", async () => {
+const pdfMenu = $("pdfMenu"), pdfMore = $("pdfMore"), pdfSplit = pdfMenu.parentElement;
+pdfSplit.append(Object.assign(document.createElement("span"), { className: "swatch" }));
+function showPdfColour() {
+  pdfSplit.dataset.colour = pdfColour ? "1" : "0";
+  for (const b of pdfMenu.querySelectorAll("[data-pdf-colour]")) b.setAttribute("aria-checked", String((b.dataset.pdfColour === "1") === pdfColour));
+  for (const b of document.querySelectorAll("[data-print]")) b.setAttribute("aria-pressed", String((b.dataset.print === "1") === pdfColour));
+  pdfHint();
+}
+function pdfMenuOpen(open) {
+  pdfMenu.hidden = !open; pdfMore.setAttribute("aria-expanded", String(open));
+  if (open) pdfMenu.querySelector("[aria-checked=true]").focus();
+}
+showPdfColour();
+pdfMore.addEventListener("click", () => pdfMenuOpen(pdfMenu.hidden));
+function setPdfColour(on) {
+  pdfColour = on;
+  try { localStorage.setItem(PDF_KEY, on ? "1" : "0"); } catch { /* not kept */ }
+  showPdfColour();
+}
+// a menu item saves at once, and the PDF button saves that way from then on
+for (const b of pdfMenu.querySelectorAll("[data-pdf-colour]")) b.addEventListener("click", () => { setPdfColour(b.dataset.pdfColour === "1"); pdfMenuOpen(false); savePdf(); });
+// the same setting in the Title block panel
+for (const b of document.querySelectorAll("[data-print]")) b.addEventListener("click", () => setPdfColour(b.dataset.print === "1"));
+document.addEventListener("pointerdown", (e) => { if (!pdfMenu.hidden && !pdfSplit.contains(e.target)) pdfMenuOpen(false); });
+pdfMenu.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.stopPropagation(); pdfMenuOpen(false); pdfMore.focus(); }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const items = [...pdfMenu.querySelectorAll("button")], i = items.indexOf(document.activeElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+  }
+});
+
+$("pdf").addEventListener("click", () => savePdf());
+async function savePdf() {
   try {
-    const { bytes } = makePdf(read(), drawing, await logoJpeg());
+    const { bytes } = makePdf(read(), drawing, await logoJpeg(), { colour: pdfColour });
     const name = pdfName();
     if (window.showSaveFilePicker) {
       let h;
@@ -1282,7 +1329,7 @@ $("pdf").addEventListener("click", async () => {
       setStatus(`Downloaded ${name}.`);
     }
   } catch (err) { setStatus(String(err.message ?? err), true); }
-});
+}
 
 // ---------- the demo: the example part with a few dimensions, from the link in Help ----------
 

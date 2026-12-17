@@ -22,6 +22,24 @@
   .tool.page { width: auto; min-width: 62px; margin-left: 10px; }
   .tool.page select { font: 500 11px system-ui, sans-serif; border: 0; background: transparent; max-width: 110px; padding: 0; cursor: pointer; }
   .tool.toggle[aria-pressed=true] { background: #eaf2fd; border-color: #1a6be0; }
+  .split { position: relative; display: inline-flex; align-items: stretch; }
+  .split .more { width: 18px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #52606d; font-size: 11px; }
+  .split .more:hover, .split .more[aria-expanded=true] { background: #e9edf2; }
+  .split .swatch { position: absolute; left: 12px; top: 7px; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #fff;
+    background: conic-gradient(#ff0000 0 25%, #0000ff 0 50%, #00e000 0 75%, #f36926 0); pointer-events: none; }
+  .split[data-colour="0"] .swatch { display: none; }
+  .menu { position: absolute; top: 100%; right: 0; z-index: 20; min-width: 220px; padding: 4px; margin-top: 2px; background: #fff;
+    border: 1px solid #cbd2d9; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.15); display: flex; flex-direction: column; }
+  .menu[hidden] { display: none; }
+  .menu button { border: 0; border-radius: 5px; background: transparent; text-align: left; padding: 6px 10px 6px 26px; position: relative; color: #1f2933; }
+  .menu button:hover, .menu button:focus-visible { background: #e9edf2; outline: none; }
+  .menu button small { display: block; color: #7b8794; font-size: 11px; }
+  .menu button[aria-checked=true]::before { content: "✓"; position: absolute; left: 9px; top: 6px; font-size: 12px; color: #1a6be0; }
+  .menuNote { margin: 2px 10px 4px 26px; font-size: 11px; color: #7b8794; }
+  .split .more { color: #1f2933; display: inline-flex; align-items: center; justify-content: center; }
+  .pdfSet { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; border: 1px solid #e4e8ee; border-radius: 8px; }
+  .pdfSet .setHead { font-size: 12.5px; font-weight: 600; }
+  .pdfSet .setHead span { font-weight: 400; color: #7b8794; }
   #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #7b8794; font-size: 15px; pointer-events: none; }
   button { font: inherit; padding: 5px 10px; border: 1px solid #aaa; border-radius: 4px; background: #fff; cursor: pointer; }
   button.mode[aria-pressed=true], button.mode[aria-pressed=true]:hover { background: #1a6be0; color: #fff; border-color: #1a6be0; }
@@ -129,7 +147,15 @@
     <label id="pageWrap" class="tool page" data-icon="page" hidden title="This project has pages: choose the one to dimension"><select id="page" aria-label="Page"></select></label>
     <span class="grow"></span>
     <button id="sheetBtn" class="tool toggle" data-icon="sheet" type="button" aria-pressed="false" aria-controls="sheetPanel" aria-expanded="false" title="Title block: a frame and title block, at a scale, for the PDF (and LightBurn, if you choose)"><span class="lb">Title block</span></button>
-    <button id="pdf" class="tool" data-icon="pdf" type="button" title="Save a PDF of the part and its dimensions at scale"><span class="lb">PDF</span></button>
+    <span class="split">
+      <button id="pdf" class="tool" data-icon="pdf" type="button" title="Save a PDF of the part and its dimensions at scale"><span class="lb">PDF</span></button>
+      <button id="pdfMore" class="more" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="pdfMenu" title="Save in colour or in black only"><svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div id="pdfMenu" class="menu" role="menu" hidden>
+        <button type="button" role="menuitemradio" data-pdf-colour="1" aria-checked="true">Save in colour <small>layer colours, as in LightBurn</small></button>
+        <button type="button" role="menuitemradio" data-pdf-colour="0" aria-checked="false">Save in black only <small>for black-only printers</small></button>
+        <p class="menuNote">The PDF button then saves this way.</p>
+      </div>
+    </span>
     <button id="send" data-icon="send" type="button" title="Hold Shift while you click Send, and keep holding it for a moment: the dimensions then land exactly on your drawing instead of in the middle of the bed."><span class="txt"><span id="sendLabel">Send to LightBurn</span><span id="sendHint">Hold Shift ⇧ and click</span></span></button>
     <button id="helpBtn" class="tool" data-icon="help" type="button" title="How to use (step by step)"><span class="lb">Help</span></button>
   </div>
@@ -192,14 +218,21 @@
       <label class="switch" title="Show the frame and title block"><input type="checkbox" id="tbOn"><span id="tbOnLabel">Off</span></label>
       <button id="sheetClose" class="iconBtn" data-icon="close" type="button" title="Close"></button>
     </div>
-    <fieldset id="tbSet" disabled>
-      <div class="choices" id="tbTemplates" role="group" aria-label="Template"></div>
+    <div class="pdfSet" role="group" aria-label="PDF">
+      <div class="setHead">PDF <span>(with or without the title block)</span></div>
       <div class="sizes" role="group" aria-label="Paper">
         <span id="tbSizes" class="sizes"></span><span class="grow" style="flex: 1"></span>
         <button type="button" class="pill orient" data-orient="L" title="Landscape"><span style="width: 20px; height: 14px"></span></button>
         <button type="button" class="pill orient" data-orient="P" title="Portrait"><span style="width: 14px; height: 20px"></span></button>
       </div>
+      <div class="sizes" role="group" aria-label="Print">
+        <button type="button" class="pill" data-print="1" title="The part and the dimensions in their layers' colours, as LightBurn shows them; very light colours darkened to show on paper">Colour</button>
+        <button type="button" class="pill" data-print="0" title="Everything black: for black-only printers, where colours print as faint greys">Black only</button>
+      </div>
       <p class="hint" id="tbScale"></p>
+    </div>
+    <fieldset id="tbSet" disabled>
+      <div class="choices" id="tbTemplates" role="group" aria-label="Template"></div>
       <label id="tbSendRow" title="Adds the frame and title block to the file, as one more group on the dimensions' layer"><input type="checkbox" id="tbSend"> Also send it to <span class="appName">LightBurn</span></label>
       <p class="hint">Untick a field to leave it out. Your template, company, logo, name, units and tolerance are remembered; the rest comes from each project.</p>
       <div id="tbFields"></div>
