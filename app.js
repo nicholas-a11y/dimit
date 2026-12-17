@@ -22,7 +22,7 @@ const PROMPTS = {
   h: LINEAR, v: LINEAR, a: LINEAR,
   d: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
   r: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
-  l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes."],
+  l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes (hold Shift for steps of 45°)."],
   o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added. Shift+click: the whole object or group."],
 };
 const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
@@ -387,8 +387,8 @@ const valid = (list) => { try { makeProject({ ...read(), dims: list }); return t
 
 // The point a click would pick: the snap if there is one, else the pointer.
 const aim = () => snap?.p ?? hover;
-// Shift held: a diameter's or radius's label goes out from the centre at a multiple of 45°, at the
-// pointer's distance.
+// Shift held: a diameter's or radius's label goes out from the centre (a note's leader from its
+// other end) at a multiple of 45°, at the pointer's distance.
 function step45(c, p) {
   if (!shiftHeld || !p) return p;
   const v = [p[0] - c[0], p[1] - c[1]], r = Math.hypot(v[0], v[1]), a = Math.round(Math.atan2(v[1], v[0]) / (Math.PI / 4)) * (Math.PI / 4);
@@ -450,7 +450,7 @@ function pending() {
   if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
   if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at: step45(picks[0].c, at), ...(swapNext ? { one: true } : {}) };
   if (mode === "g") return angleDim(at);
-  if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at, txt: "Text" };
+  if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at: step45(picks[0], at), txt: "Text" };
   if (mode === "l" && !picks.length && altHeld) return { type: "l", at, txt: "Text" };
   return null;
 }
@@ -963,7 +963,7 @@ function click(p) {
     if (!picks.length && altHeld) { snap = null; openEditor(-1, { type: "l", at: p, txt: "Text" }); return; } // Alt: text only
     if (!picks.length) picks.push(p);
     else {
-      const leader = { type: "l", p: picks[0], at: p, txt: "Text" };
+      const leader = { type: "l", p: picks[0], at: step45(picks[0], p), txt: "Text" };
       picks = [];
       snap = null;
       openEditor(-1, leader);
@@ -1034,7 +1034,11 @@ svg.addEventListener("pointermove", (e) => {
     hover = toWorld(e);
     updateSnap(hover);
     const was = dims[drag.i];
-    const p = "dr".includes(was.type) && drag.keys.includes("at") ? step45(was.c, drag.snap ? aim() : hover) : drag.snap ? aim() : hover;
+    // Shift: a diameter or radius turns about its centre, a note's leader about its other end
+    const to = drag.snap ? aim() : hover, one = drag.keys.length === 1 ? drag.keys[0] : null;
+    const p = "dr".includes(was.type) && drag.keys.includes("at") ? step45(was.c, to)
+      : was.type === "l" && was.p && one === "at" ? step45(was.p, to)
+      : was.type === "l" && one === "p" ? step45(was.at, to) : to;
     try {
       const d = moveGrip(read(), drag.i, drag.keys, p);
       // a diameter or radius keeps its arrows (a tap of Alt while dragging swaps them)
@@ -1098,7 +1102,7 @@ for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => 
   if (e.key === "Shift" && shiftHeld !== (type === "keydown")) {
     shiftHeld = type === "keydown";
     if (mode === "o") refreshSnap();
-    else if ("dr".includes(mode) && picks.length === 1) { renderDims(); renderOverlay(); } // the 45° steps show at once
+    else if ("drl".includes(mode) && picks.length === 1) { renderDims(); renderOverlay(); } // the 45° steps show at once
   }
   // Alt pressed and let go with nothing in between, within half a second: a tap (held, it suspends the snaps)
   if (e.key !== "Alt") altTap = null;
