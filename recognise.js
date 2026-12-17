@@ -136,6 +136,7 @@ function linearCandidates(tag, pre, tips, S, offset) {
 }
 
 function circularCandidates(tag, pre, tips, S, circles, text) {
+  if (tag.across) return acrossCandidates(tag, pre, tips, circles, S);
   if (pre.length !== 1) return [];
   const P = pre[0], out = [];
   const one = tag.one ? { one: true } : {};
@@ -170,6 +171,25 @@ function circularCandidates(tag, pre, tips, S, circles, text) {
     }
   }
   return out;
+}
+
+// A diameter across the circle with its text on a leader from the centre: the dimension line, then
+// the leader (centre, `at`, shoulder). The line's angle is kept from 0 to 180 (both ends look the same).
+function acrossCandidates(tag, pre, tips, circles, S) {
+  if (pre.length !== 2 || pre[0].kind !== "line2" || pre[1].kind !== "open3") return [];
+  const [L0, L1] = pre[0].pts, c = pre[1].pts[0], at = pre[1].pts[1];
+  const rs = [];
+  if (tips.length === 2) rs.push(len(sub(tips[0], tips[1])) / 2);
+  for (const C of circles) if (near(C.c, c)) rs.push(C.r);
+  rs.push(len(sub(L1, L0)) / 2);
+  // no arrowheads and the line runs on past the edges (a small circle, or arrows swapped)
+  if (!tips.length && S.arrowNow) rs.push(len(sub(L1, L0)) / 2 - Math.max(2 * S.arrowNow, 1));
+  let a = Math.atan2(L1[1] - L0[1], L1[0] - L0[0]) * 180 / Math.PI;
+  a = ((a % 180) + 180) % 180;
+  if (a > 180 - 1e-9) a = 0;
+  const across = Math.round(a * 1e6) / 1e6;
+  // each also rounded: the file's precision can tip a circle right at the arrows' limit to the other side
+  return [...rs, ...rs.map((r) => Math.round(r * 1e4) / 1e4)].filter((r) => r > 1e-6).map((r) => ({ type: "d", c, r, at, across, ...(tag.one ? { one: true } : {}) }));
 }
 
 function angularCandidates(tag, pre, tips, S) {
@@ -323,7 +343,7 @@ export function recognise(drawing, options = {}) {
       const S = { units: tag.units, gap: tag.gap, textSize: text.size, font: text.font, layer, arrowStyle: k ? heads[0].style : "none", arrow: k ? heads[0].L : undefined };
       const cands = tag.type === "l" ? leaderCandidates(tag, pre, tips, S, text)
         : tag.type === "g" ? angularCandidates(tag, pre, tips, S)
-        : tag.type === "d" || tag.type === "r" ? circularCandidates(tag, pre, tips, S, circles, text)
+        : tag.type === "d" || tag.type === "r" ? circularCandidates(tag, pre, tips, { ...S, arrowNow: cur.arrow }, circles, text)
         : linearCandidates(tag, pre, tips, S, offset);
       for (const d0 of cands) {
         const found = tryOne(d0, S, text, ms);

@@ -11,6 +11,9 @@
 //                                          points towards `at` (outside the circle: text there);
 //                                          one: true swaps the arrows: one pointing in from outside
 //                                          where two would fit, two where they wouldn't
+//                                          across (diameter only): the dimension line goes across
+//                                          the circle at this angle (degrees, 0-180) and the text
+//                                          sits on a leader from the centre out to `at`
 //   { type: "g", l1: [a, b], l2: [a, b], at }
 //                                          angle between the lines through l1 and l2; the arc
 //                                          passes through `at`, in the one of the four angles
@@ -145,6 +148,7 @@ function check(o) {
     if (d.txt !== undefined && (typeof d.txt !== "string" || d.txt.length > 500)) throw bad("txt must be text (at most 500 characters)");
     if (d.to !== undefined && !isPoint(d.to)) throw bad("to must be a point [dx, dy]");
     if (d.one !== undefined && (!["d", "r"].includes(d.type) || typeof d.one !== "boolean")) throw bad("one must be true or false, on a diameter or radius");
+    if (d.across !== undefined && (d.type !== "d" || typeof d.across !== "number" || !(d.across >= 0 && d.across < 180))) throw bad("across must be an angle from 0 to 180 (degrees), on a diameter");
     if (d.reflex !== undefined && (d.type !== "g" || typeof d.reflex !== "boolean")) throw bad("reflex must be true or false, on an angle");
     if (d.reflex && !(angleRay(d.l1, crossing(d.l1, d.l2)) && angleRay(d.l2, crossing(d.l1, d.l2)))) throw bad("reflex needs each line on one side of the vertex");
     if (d.box !== undefined && (d.type !== "l" || typeof d.box !== "boolean")) throw bad("box must be true or false, on a note");
@@ -357,6 +361,15 @@ function circular(o, d) {
   // A small circle has no room for arrows on it (a diameter's two would overlap): one arrow points
   // in at the edge from outside instead. `one` swaps that choice.
   const small = !roomInside(o, 2 * d.r) !== (d.one === true);
+  if (d.type === "d" && d.across !== undefined) {
+    // across the circle at its own angle, arrows as inside; the text on a leader from the centre
+    const a = d.across * Math.PI / 180, u = [Math.cos(a), Math.sin(a)];
+    const from = add(d.c, mulv(u, -d.r)), to = add(d.c, mulv(u, d.r)), out = small ? Math.max(2 * o.arrow, 1) : 0;
+    const t = sideText(o, d.at, d.at[0] >= d.c[0] ? 1 : -1, str);
+    shapes.push(line(o, add(from, mulv(u, -out)), add(to, mulv(u, out))), polyline({ layer: o.layer, points: [d.c, d.at, t.shoulder] }));
+    shapes.push(arrowhead(o, to, small ? mulv(u, -1) : u), arrowhead(o, from, small ? u : mulv(u, -1)), t.shape);
+    return { shapes, grips: [{ key: "at", p: d.at, snap: true }] };
+  }
   if (dist > d.r + 1e-6 && small) {
     const t = sideText(o, d.at, d.at[0] >= d.c[0] ? 1 : -1, str);
     shapes.push(polyline({ layer: o.layer, points: [edge, d.at, t.shoulder] }), arrowhead(o, edge, mulv(w, -1)), t.shape);
@@ -516,6 +529,9 @@ const GAP_CODES = 261; // 0-20 mm in 0.1 mm steps, then to 50 mm in 0.5 mm steps
 // files sent earlier keep their meaning. l: a note with a leader, t: text only.
 const TAG_MORE = ["l+box", "t", "t+box"];
 const MORE_AT = TAG_KINDS.length * 2 * GAP_CODES;
+// Then a diameter across the circle with its text on a leader from the centre (across).
+const TAG_LATER = ["d+across", "d+across+one"];
+const LATER_AT = MORE_AT + TAG_MORE.length * 2 * GAP_CODES;
 export const gapCode = (g) => g <= 20 ? Math.round(g * 10) : Math.min(260, 200 + Math.round((g - 20) * 2));
 const gapOf = (c) => c <= 200 ? c / 10 : 20 + (c - 200) / 2;
 /** The sheet's group (frame and title block) is tagged too, so it isn't read back as part of the drawing. */
@@ -524,6 +540,9 @@ export const SHEET_TAG = 9999;
 /** The Power Scale that tags dimension d drawn with checked options o. */
 export function tagFor(o, d) {
   const rest = (o.units === "in" ? 1 : 0) + 2 * gapCode(o.gap);
+  if (d.type === "d" && d.across !== undefined) {
+    return 99 + (LATER_AT + 1 + TAG_LATER.indexOf("d+across" + (d.one === true ? "+one" : "")) + TAG_LATER.length * rest) / 10000;
+  }
   if (d.type === "l" && (d.box || !d.p)) { // the kinds added later, after the first range
     return 99 + (MORE_AT + 1 + TAG_MORE.indexOf((d.p ? "l" : "t") + (d.box ? "+box" : "")) + TAG_MORE.length * rest) / 10000;
   }
@@ -532,7 +551,7 @@ export function tagFor(o, d) {
 }
 
 /** A Power Scale read from a file -> { sheet: true }, { type, edge, one, units, gap (mm) } (a note
- * also box and text: boxed, text only), or null. */
+ * also box and text: boxed, text only; a diameter across: true), or null. */
 export function readTag(ps) {
   const v = Number(ps);
   if (!Number.isFinite(v) || v < 99.00005 || v > 99.99995) return null;
@@ -540,9 +559,14 @@ export function readTag(ps) {
   if (Math.abs(99 + n / 10000 - v) > 2e-5) return null;
   if (n === SHEET_TAG) return { sheet: true };
   const k = n - 1, kinds = TAG_KINDS.length;
+  if (k >= LATER_AT) { // a diameter across, text on a leader from the centre
+    const k3 = k - LATER_AT, later = TAG_LATER.length;
+    if (k3 >= later * 2 * GAP_CODES) return null; // a later version's code
+    const kind = TAG_LATER[k3 % later], rest = Math.floor(k3 / later);
+    return { type: "d", edge: false, one: kind.endsWith("+one"), across: true, units: rest % 2 ? "in" : "mm", gap: gapOf(Math.floor(rest / 2)) };
+  }
   if (k >= MORE_AT) { // a boxed note, or text only
     const k2 = k - MORE_AT, more = TAG_MORE.length;
-    if (k2 >= more * 2 * GAP_CODES) return null; // a later version's code
     const kind = TAG_MORE[k2 % more], rest = Math.floor(k2 / more);
     return { type: "l", edge: false, one: false, box: kind.endsWith("+box"), text: kind[0] === "t", units: rest % 2 ? "in" : "mm", gap: gapOf(Math.floor(rest / 2)) };
   }

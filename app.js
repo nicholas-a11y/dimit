@@ -394,6 +394,59 @@ function step45(c, p) {
   const v = [p[0] - c[0], p[1] - c[1]], r = Math.hypot(v[0], v[1]), a = Math.round(Math.atan2(v[1], v[0]) / (Math.PI / 4)) * (Math.PI / 4);
   return r < 1e-9 ? p : [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
 }
+
+// A diameter's leader from the centre: with Shift held, bringing the label back in to the centre
+// locks the dimension line where it is (across the circle); the text then follows the pointer on a
+// leader from the centre (free, or in 45° steps with Shift). Resting back on the centre unlocks it.
+// Against jitter: the centre counts again only after the pointer has been well away from it, and
+// unlocking needs the pointer to stay on it for a moment.
+let lockAcross = null; // the locked line's angle (0-180), or null
+let lastAcross = 0; // the line's angle where the label last was, outside the centre
+let armed = false; // been well away from the centre since the last lock or unlock
+let unlockTimer = null; // the timer that unlocks, while the pointer rests on the centre
+let centreAt = null; // { c, p }: the circle's centre and the pointer, for the timer
+const CENTRE_PX = 12, AWAY_PX = 30, UNLOCK_MS = 250;
+const to180 = (deg) => { const a = ((deg % 180) + 180) % 180; return a > 180 - 1e-9 ? 0 : Math.round(a * 1e6) / 1e6; };
+const centreDist = () => centreAt ? Math.hypot(centreAt.p[0] - centreAt.c[0], centreAt.p[1] - centreAt.c[1]) / pxToMm() : Infinity;
+function resetAcross(d = null) {
+  lockAcross = d?.type === "d" && d.across !== undefined ? d.across : null;
+  lastAcross = d ? (d.across ?? to180(Math.atan2(d.at[1] - d.c[1], d.at[0] - d.c[0]) * 180 / Math.PI)) : 0;
+  armed = false; centreAt = null;
+  clearTimeout(unlockTimer); unlockTimer = null;
+}
+// Follow the pointer p for a diameter about centre c: lock or unlock on reaching the centre.
+function trackCentre(c, p) {
+  if (!p) return;
+  centreAt = { c, p };
+  const dist = centreDist();
+  if (dist > AWAY_PX) armed = true;
+  if (dist >= CENTRE_PX) {
+    clearTimeout(unlockTimer); unlockTimer = null;
+    if (lockAcross === null) { const q = step45(c, p); lastAcross = to180(Math.atan2(q[1] - c[1], q[0] - c[0]) * 180 / Math.PI); }
+    return;
+  }
+  if (!armed) return;
+  if (lockAcross === null) {
+    if (!shiftHeld) return;
+    lockAcross = lastAcross; armed = false;
+    setStatus("Diameter: the dimension line is locked; the text goes on a leader from the centre (hold Shift for steps of 45°). Rest on the centre again to unlock.");
+  } else if (!unlockTimer) {
+    unlockTimer = setTimeout(() => {
+      unlockTimer = null;
+      if (lockAcross === null || centreDist() >= CENTRE_PX) return;
+      lockAcross = null; armed = false;
+      setStatus("Diameter: unlocked. Click where the label goes (hold Shift for steps of 45°).");
+      renderDims(); renderOverlay();
+    }, UNLOCK_MS);
+  }
+}
+// The diameter or radius with its label towards p (Shift: in 45° steps), locked across if it is.
+function circleDim(type, c, r, p, rest = {}) {
+  const d = { type, c, r, at: step45(c, p), ...rest };
+  delete d.across;
+  if (type === "d" && lockAcross !== null) d.across = lockAcross;
+  return d;
+}
 const angleByPoints = () => mode === "g" && Array.isArray(picks[0]); // three points: end, vertex, end
 // The angle dimension the picks so far make, placed at `at`; null until they are enough.
 function angleDim(at) {
@@ -448,7 +501,7 @@ function pending() {
   if (mode === "o") { const it = sizeTarget(hover); return it ? sizeDims(it) : null; }
   const at = aim();
   if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
-  if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at: step45(picks[0].c, at), ...(swapNext ? { one: true } : {}) };
+  if ("dr".includes(mode) && picks.length === 1) return circleDim(mode, picks[0].c, picks[0].r, at, swapNext ? { one: true } : {});
   if (mode === "g") return angleDim(at);
   if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at: step45(picks[0], at), txt: "Text" };
   if (mode === "l" && !picks.length && altHeld) return { type: "l", at, txt: "Text" };
@@ -516,6 +569,15 @@ function renderOverlay() {
     // the snap's name beside the marker, upright (the world group is flipped in y)
     const t = el("text", { x: snap.p[0] + 8 * k, y: -(snap.p[1] + 8 * k), transform: "scale(1,-1)", "font-size": 12 * k, fill: "#d00", "font-family": "system-ui, sans-serif" }, gOverlay);
     t.textContent = SNAP_LABELS[snap.kind];
+  }
+  // a diameter's centre, with Shift held or once locked: where the leader can be locked
+  const dd = mode === "d" && picks.length === 1 ? picks[0] : drag && dims[drag.i]?.type === "d" && drag.keys.includes("at") ? dims[drag.i] : null;
+  if (dd && hover && (lockAcross !== null || (shiftHeld && Math.hypot(hover[0] - dd.c[0], hover[1] - dd.c[1]) < Math.max(dd.r, 40 * k)))) {
+    const locked = lockAcross !== null, colour = locked ? "#1a6be0" : "#d00";
+    el("circle", { cx: dd.c[0], cy: dd.c[1], r: (locked ? 6 : 7) * k, fill: locked ? "rgba(26,107,224,.25)" : "none", stroke: colour, "stroke-width": locked ? 2.5 : 1.5, "stroke-dasharray": locked ? "none" : "3 2", "vector-effect": "non-scaling-stroke" }, gOverlay);
+    if (locked) el("circle", { cx: dd.c[0], cy: dd.c[1], r: 2 * k, fill: colour }, gOverlay);
+    const t = el("text", { x: dd.c[0] + 9 * k, y: -(dd.c[1] - 14 * k), transform: "scale(1,-1)", "font-size": 12 * k, fill: colour, "font-family": "system-ui, sans-serif", "font-weight": locked ? 600 : 400 }, gOverlay);
+    t.textContent = locked ? "Leader locked to centre" : "Centre: lock the leader";
   }
   if ("dr".includes(mode) && hover && drawing) {
     const c = picks[0] ?? nearestCircle(drawing, hover, tol());
@@ -900,7 +962,7 @@ function swapArrows() {
 
 function setMode(m) {
   if (editing) closeEditor(true);
-  mode = m; picks = []; hot = -1; swapNext = false; forgetTracks();
+  mode = m; picks = []; hot = -1; swapNext = false; resetAcross(); forgetTracks();
   if (m !== "s") sel = -1;
   for (const b of document.querySelectorAll("button.mode")) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
   svg.style.cursor = m === "s" ? "default" : "crosshair";
@@ -931,10 +993,11 @@ function click(p) {
     if (!picks.length) {
       const c = drawing && nearestCircle(drawing, p, tol());
       if (!c) return setStatus("No circle there. Click on (or inside) a round hole or circle, or on an arc.", true);
-      picks.push(c);
+      picks.push(c); resetAcross();
     } else {
-      const d = { type: mode, c: picks[0].c, r: picks[0].r, at: step45(picks[0].c, p), ...(swapNext ? { one: true } : {}) }; // a tap of Alt: arrows swapped
-      swapNext = false;
+      if (lockAcross !== null && centreDist() < CENTRE_PX) return setStatus("Move out from the centre to place the text.", true);
+      const d = circleDim(mode, picks[0].c, picks[0].r, p, swapNext ? { one: true } : {}); // a tap of Alt: arrows swapped
+      swapNext = false; resetAcross();
       picks = [];
       commit([...dims, d]);
     }
@@ -1025,7 +1088,7 @@ svg.addEventListener("pointerdown", (e) => {
   if (e.button === 1) e.preventDefault();
   if (e.button === 0 && mode === "s") {
     const g = gripAt(toWorld(e));
-    if (g) { drag = { i: sel, keys: g.keys, snap: g.snap, moved: false, before: JSON.stringify(dims), one: dims[sel].one === true }; down = null; }
+    if (g) { drag = { i: sel, keys: g.keys, snap: g.snap, moved: false, before: JSON.stringify(dims), one: dims[sel].one === true }; down = null; resetAcross(dims[sel].type === "d" ? dims[sel] : null); }
   }
 });
 svg.addEventListener("pointermove", (e) => {
@@ -1036,6 +1099,7 @@ svg.addEventListener("pointermove", (e) => {
     const was = dims[drag.i];
     // Shift: a diameter or radius turns about its centre, a note's leader about its other end
     const to = drag.snap ? aim() : hover, one = drag.keys.length === 1 ? drag.keys[0] : null;
+    if (was.type === "d" && drag.keys.includes("at")) trackCentre(was.c, to);
     const p = "dr".includes(was.type) && drag.keys.includes("at") ? step45(was.c, to)
       : was.type === "l" && was.p && one === "at" ? step45(was.p, to)
       : was.type === "l" && one === "p" ? step45(was.at, to) : to;
@@ -1043,6 +1107,7 @@ svg.addEventListener("pointermove", (e) => {
       const d = moveGrip(read(), drag.i, drag.keys, p);
       // a diameter or radius keeps its arrows (a tap of Alt while dragging swaps them)
       if ("dr".includes(d.type)) { if (drag.one) d.one = true; else delete d.one; }
+      if (d.type === "d" && drag.keys.includes("at")) { if (lockAcross !== null) d.across = lockAcross; else delete d.across; }
       const next = dims.map((x, j) => (j === drag.i ? d : x));
       if (valid(next)) { dims = next; drag.moved = true; syncDims(); }
     } catch { /* keep the last good position */ }
@@ -1063,6 +1128,7 @@ svg.addEventListener("pointermove", (e) => {
     return;
   }
   updateSnap(hover);
+  if (mode === "d" && picks.length === 1) trackCentre(picks[0].c, aim());
   renderDims(); renderOverlay();
 });
 // Double-clicks are found here, not with "dblclick": every click redraws the dimensions, so the
@@ -1075,7 +1141,7 @@ function tap(e, i) {
 }
 svg.addEventListener("pointerup", (e) => {
   if (drag) {
-    const d = drag; drag = null; snap = null;
+    const d = drag; drag = null; snap = null; resetAcross();
     if (d.moved) { history.push(d.before); future = []; lastTap = null; changed(); }
     else tap(e, d.i); // pressed a handle without moving: a click on the dimension
     return;
@@ -1124,7 +1190,7 @@ document.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();
   if (e.key === "Escape") {
     if (trackList().length) { forgetTracks(); refreshSnap(); }
-    else if (picks.length) { picks = []; swapNext = false; prompt(); refreshSnap(); }
+    else if (picks.length) { picks = []; swapNext = false; resetAcross(); prompt(); refreshSnap(); }
     else if (mode !== "s") setMode("s");
     else select(-1);
   } else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
