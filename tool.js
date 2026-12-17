@@ -460,6 +460,13 @@ export function grips(options, i) {
 }
 
 /** Dimension i with handle `keys` (from grips) moved to p. Returns a new dimension. */
+/** Does a diameter or radius `d` draw one arrow pointing in from outside, rather than arrows on
+ * the circle? A small circle does, unless `one` swaps it; a big one only with `one`. */
+export function arrowOutside(options, d) {
+  const o = check({ ...DEFAULTS, ...options, dims: "[]" });
+  return !roomInside(o, 2 * d.r) !== (d.one === true);
+}
+
 export function moveGrip(options, i, keys, p) {
   const o = check({ ...DEFAULTS, ...options });
   const d = structuredClone(o.dims[i]);

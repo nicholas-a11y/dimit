@@ -2,7 +2,7 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
+import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
 import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
@@ -20,8 +20,8 @@ const LINEAR = ["Click the first point.", "Click the second point.", "Click wher
 const PROMPTS = {
   s: ["Click a dimension to select it. Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it."],
   h: LINEAR, v: LINEAR, a: LINEAR,
-  d: ["Click a circle.", `Click where the label goes. Hold ${KEYS.alt} to swap the arrows.`],
-  r: ["Click a circle.", `Click where the label goes. Hold ${KEYS.alt} to swap the arrows.`],
+  d: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes."],
+  r: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes."],
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes."],
   o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added. Shift+click: the whole object or group."],
 };
@@ -115,6 +115,8 @@ const snapOn = (() => {
 let shiftHeld = false; // Size: Shift picks the whole object, not one outline
 const sizeTarget = (p) => (drawing && p ? (shiftHeld ? nearestItem : nearestOutline)(drawing, p, tol()) : null);
 let altHeld = false; // Alt suspends the snaps while held (as in Rhino)
+let swapNext = false; // a tap of Alt: the diameter or radius being placed has its arrows swapped
+let altTap = null; // when Alt went down, while nothing else has happened since (a tap, not a hold)
 const snapsActive = () => !snapOn.disable !== altHeld;
 const activeKinds = () => (snapsActive() ? SNAP_KINDS.filter((k) => snapOn[k]) : []);
 {
@@ -439,7 +441,7 @@ function pending() {
   if (mode === "o") { const it = sizeTarget(hover); return it ? sizeDims(it) : null; }
   const at = aim();
   if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
-  if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at, ...(altHeld ? { one: true } : {}) };
+  if ("dr".includes(mode) && picks.length === 1) return { type: mode, c: picks[0].c, r: picks[0].r, at, ...(swapNext ? { one: true } : {}) };
   if (mode === "g") return angleDim(at);
   if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at, txt: "Text" };
   if (mode === "l" && !picks.length && altHeld) return { type: "l", at, txt: "Text" };
@@ -531,6 +533,10 @@ function placeToolbar() {
   // a note: Leader and Box switch its leader and its box on and off
   const note = dims[sel].type === "l";
   $("selLeader").hidden = $("selBox").hidden = !note;
+  // a diameter or radius: Arrow outside swaps its arrows (as a tap of Alt does)
+  const round = "dr".includes(dims[sel].type);
+  $("selArrows").hidden = !round;
+  if (round) try { $("selArrows").setAttribute("aria-pressed", String(arrowOutside(read(), dims[sel]))); } catch { /* a bad style field */ }
   if (note) { $("selLeader").setAttribute("aria-pressed", String(!!dims[sel].p)); $("selBox").setAttribute("aria-pressed", String(!!dims[sel].box)); }
   const r = g.getBoundingClientRect(), w = wrap.getBoundingClientRect();
   const x = Math.min(Math.max(r.right - w.left + 6, 4), w.width - toolbar.offsetWidth - 4);
@@ -540,7 +546,7 @@ function placeToolbar() {
 function select(i) {
   sel = i;
   renderDims(); renderOverlay();
-  if (i >= 0) setStatus(`Selected: ${NAMES[dims[i].type]}. Drag a handle to move it; double-click or Enter to change its text; Delete removes it.`);
+  if (i >= 0) setStatus(`Selected: ${NAMES[dims[i].type]}. Drag a handle to move it; double-click or Enter to change its text; Delete removes it.${"dr".includes(dims[i].type) ? ` Tap ${KEYS.alt} to swap the arrows.` : ""}`);
   else prompt();
 }
 function removeSelected() {
@@ -565,6 +571,7 @@ function toggleNote(key) {
 $("selLeader").addEventListener("click", () => toggleNote("leader"));
 $("selBox").addEventListener("click", () => toggleNote("box"));
 $("selDelete").addEventListener("click", removeSelected);
+$("selArrows").addEventListener("click", swapArrows);
 
 // The editor sits over the dimension's text. For a measured dimension it starts as "<>", which
 // stands for the measurement. Enter applies, Shift+Enter starts a new line, Esc cancels.
@@ -851,14 +858,42 @@ function redo() {
 
 function prompt() {
   const list = mode === "g" ? (angleByPoints() ? ANGLE_POINTS : picks[0]?.arc ? ANGLE_ARC : ANGLE_LINES) : PROMPTS[mode];
-  setStatus(`${NAMES[mode]}: ${list[Math.min(picks.length, list.length - 1)]}${mode === "s" ? "" : " Esc: back to Select."}`);
+  let text = list[Math.min(picks.length, list.length - 1)];
+  // a diameter or radius, its circle picked: which arrows it gets, and what a tap of Alt does
+  if ("dr".includes(mode) && picks.length === 1) {
+    let out = null; try { out = arrowOutside(read(), { r: picks[0].r, one: swapNext }); } catch { /* a bad style field */ }
+    if (out !== null) text += ` Arrows: ${out ? "one pointing in from outside" : "on the circle"} (tap ${KEYS.alt} for ${out ? "arrows on the circle" : "one from outside"}).`;
+  }
+  setStatus(`${NAMES[mode]}: ${text}${mode === "s" ? "" : " Esc: back to Select."}`);
+}
+
+// A tap of Alt swaps a diameter's or radius's arrows: the one being placed, dragged or selected.
+function altTapped() {
+  if (drag) {
+    const d = dims[drag.i];
+    if (!"dr".includes(d?.type)) return;
+    drag.one = !drag.one;
+    const e = { ...d }; if (drag.one) e.one = true; else delete e.one;
+    dims = dims.map((x, j) => (j === drag.i ? e : x)); drag.moved = true; syncDims();
+    renderDims(); renderOverlay();
+  } else if ("dr".includes(mode)) {
+    swapNext = !swapNext; prompt(); renderDims(); renderOverlay();
+  } else if (mode === "s" && sel >= 0 && !editing && "dr".includes(dims[sel].type)) swapArrows();
+}
+function swapArrows() {
+  if (sel < 0 || !"dr".includes(dims[sel]?.type)) return;
+  const d = { ...dims[sel] };
+  if (d.one) delete d.one; else d.one = true;
+  commit(dims.map((x, j) => (j === sel ? d : x)));
+  let out = d.one === true; try { out = arrowOutside(read(), d); } catch { /* a bad style field */ }
+  setStatus(`Arrows swapped: ${out ? "one pointing in from outside" : "on the circle"}. Tap ${KEYS.alt} again to swap back.`);
 }
 
 // ---------- modes and picking ----------
 
 function setMode(m) {
   if (editing) closeEditor(true);
-  mode = m; picks = []; hot = -1; forgetTracks();
+  mode = m; picks = []; hot = -1; swapNext = false; forgetTracks();
   if (m !== "s") sel = -1;
   for (const b of document.querySelectorAll("button.mode")) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
   svg.style.cursor = m === "s" ? "default" : "crosshair";
@@ -891,7 +926,8 @@ function click(p) {
       if (!c) return setStatus("No circle there. Click on (or inside) a round hole or circle, or on an arc.", true);
       picks.push(c);
     } else {
-      const d = { type: mode, c: picks[0].c, r: picks[0].r, at: p, ...(altHeld ? { one: true } : {}) }; // Alt: arrows swapped
+      const d = { type: mode, c: picks[0].c, r: picks[0].r, at: p, ...(swapNext ? { one: true } : {}) }; // a tap of Alt: arrows swapped
+      swapNext = false;
       picks = [];
       commit([...dims, d]);
     }
@@ -993,8 +1029,8 @@ svg.addEventListener("pointermove", (e) => {
     const p = drag.snap ? aim() : hover;
     try {
       const d = moveGrip(read(), drag.i, drag.keys, p);
-      // a diameter or radius: Alt while dragging swaps its arrows
-      if ("dr".includes(d.type)) { if (drag.one !== altHeld) d.one = true; else delete d.one; }
+      // a diameter or radius keeps its arrows (a tap of Alt while dragging swaps them)
+      if ("dr".includes(d.type)) { if (drag.one) d.one = true; else delete d.one; }
       const next = dims.map((x, j) => (j === drag.i ? d : x));
       if (valid(next)) { dims = next; drag.moved = true; syncDims(); }
     } catch { /* keep the last good position */ }
@@ -1052,17 +1088,27 @@ $("clear").addEventListener("click", () => { if (dims.length && confirm("Remove 
 $("fit").addEventListener("click", fit);
 for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => {
   if (e.key === "Shift" && shiftHeld !== (type === "keydown")) { shiftHeld = type === "keydown"; if (mode === "o") refreshSnap(); }
+  // Alt pressed and let go with nothing in between, within half a second: a tap (held, it suspends the snaps)
+  if (e.key !== "Alt") altTap = null;
+  else if (type === "keydown" && !e.repeat) altTap = performance.now();
+  else if (type === "keyup") {
+    const tapped = altTap !== null && performance.now() - altTap < 500 && !e.target.closest?.("input, select, textarea");
+    altTap = null;
+    if (tapped) altTapped();
+  }
   if (e.key !== "Alt" || altHeld === (type === "keydown")) return;
   e.preventDefault(); // keep the browser's menu bar from taking focus
   altHeld = type === "keydown"; refreshSnap();
 });
-window.addEventListener("blur", () => { shiftHeld = false; if (altHeld) { altHeld = false; refreshSnap(); } });
+document.addEventListener("pointerdown", () => { altTap = null; }, true);
+document.addEventListener("wheel", () => { altTap = null; }, true);
+window.addEventListener("blur", () => { altTap = null; shiftHeld = false; if (altHeld) { altHeld = false; refreshSnap(); } });
 document.addEventListener("keydown", (e) => {
   if (e.target.closest?.("input, select, textarea") || $("help").open) return;
   const key = e.key.toLowerCase();
   if (e.key === "Escape") {
     if (trackList().length) { forgetTracks(); refreshSnap(); }
-    else if (picks.length) { picks = []; prompt(); refreshSnap(); }
+    else if (picks.length) { picks = []; swapNext = false; prompt(); refreshSnap(); }
     else if (mode !== "s") setMode("s");
     else select(-1);
   } else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
