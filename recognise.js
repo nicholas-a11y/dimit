@@ -123,16 +123,26 @@ function linearCandidates(tag, pre, tips, S, offset) {
   if (tips.length === 2) orders.push([tips[0], tips[1]]);
   else if (ext.length === 2) orders.push([ext[0].F, ext[1].F]);
   else orders.push([D0, D1], [D1, D0]);
-  return orders.map(([q1, q2]) => {
+  // One extension line: either that end's point is on the dimension line, or the line was left out
+  // (a chain's shared one, `skip`): then the point is taken as far out as the other end's, and
+  // recognise() swaps in the neighbour's real point.
+  const ways = ext.length === 1 ? [false, true] : [false];
+  return orders.flatMap(([q1, q2]) => ways.map((skipped) => {
     const ps = [q1, q2];
-    for (const e of ext) { const i = len(sub(e.F, q1)) <= len(sub(e.F, q2)) ? 0 : 1; ps[i] = e.p; }
+    let skip;
+    for (const e of ext) {
+      const i = len(sub(e.F, q1)) <= len(sub(e.F, q2)) ? 0 : 1;
+      ps[i] = e.p;
+      if (skipped) ps[1 - i] = add(ps[1 - i], sub(e.p, e.F)), skip = 2 - i;
+    }
     const at = mid(q1, q2), d = { type: tag.type, p1: ps[0], p2: ps[1], at, extend: ext[0]?.extend };
+    if (skip) d.skip = skip;
     if (tag.edge) { // the part is on the side of the line its extension lines start from
       const i = tag.type === "h" ? 1 : 0, from = (ps[0][i] + ps[1][i]) / 2;
       d.edge = at[i] + (from > at[i] ? offset : -offset);
     }
     return d;
-  });
+  }));
 }
 
 function circularCandidates(tag, pre, tips, S, circles, text) {
@@ -326,6 +336,36 @@ function textOf(d, str, units) {
 
 // ---------- the whole project ----------
 
+// A chain draws each joint's extension line (and tick) once: the piece after it leaves its own out
+// (`skip`, see shareJoints). Such an end reads back on its dimension line (or, skipped, as far out as
+// its other end): take the real point from the piece on the same dimension line whose extension line
+// ends at the same place. `skip` itself isn't kept: the page works it out again from the list.
+function sharedEnds(dims) {
+  const lin = dims.filter((d) => "hva".includes(d.type));
+  const geo = (d) => { // the dimension line through `at`, along the measured direction
+    const u = d.type === "h" ? [1, 0] : d.type === "v" ? [0, 1] : unit(sub(d.p2, d.p1));
+    const foot = (p) => add(d.at, mulv(u, dot(sub(p, d.at), u)));
+    return { u, foot, off: (p) => len(sub(p, foot(p))) };
+  };
+  for (const d of lin) {
+    const g = geo(d);
+    for (const k of [1, 2]) {
+      const p = d[`p${k}`];
+      if (d.skip !== k && g.off(p) > 1e-4) continue;
+      const F = g.foot(p);
+      let real;
+      lin.some((e) => e !== d && [1, 2].some((j) => {
+        const q = e[`p${j}`], h = geo(e);
+        if (e.skip === j || h.off(q) <= 1e-4 || Math.abs(g.u[0] * h.u[1] - g.u[1] * h.u[0]) > 1e-3) return false;
+        return len(sub(h.foot(q), F)) < 0.01 && (real = q);
+      }));
+      if (!real) continue;
+      d[`p${k}`] = real;
+    }
+  }
+  for (const d of lin) delete d.skip;
+}
+
 export function recognise(drawing, options = {}) {
   const result = { dims: [], style: {}, items: new Set(), failed: 0 };
   const units0 = UNITS[options.units ?? DEFAULTS.units] ? options.units ?? DEFAULTS.units : "mm";
@@ -360,6 +400,7 @@ export function recognise(drawing, options = {}) {
     if (d.turn !== undefined && d.turn === (turn ?? cur.textTurn)) delete d.turn;
     if (d.pos !== undefined && d.pos === (pos ?? cur.textPos)) delete d.pos;
   }
+  sharedEnds(result.dims);
   return result;
 
   function readOne(g, tag) {
@@ -368,7 +409,7 @@ export function recognise(drawing, options = {}) {
     const layer = text.layer;
     if (ms.some((m) => m.layer !== layer)) return null;
     const shapes = ms.slice(0, -1).map(shapeOf);
-    const counts = tag.text ? [0] : { h: [2, 0], v: [2, 0], a: [2, 0], d: [2, 1, 0], r: [2, 1, 0], g: [2, 0], l: [1, 0] }[tag.type];
+    const counts = tag.text ? [0] : { h: [2, 1, 0], v: [2, 1, 0], a: [2, 1, 0], d: [2, 1, 0], r: [2, 1, 0], g: [2, 0], l: [1, 0] }[tag.type];
     for (const k of counts) {
       if (k > shapes.length) continue;
       const heads = shapes.slice(shapes.length - k).map(headOf);
@@ -388,7 +429,8 @@ export function recognise(drawing, options = {}) {
         const ways = !hvag ? [c] : (inline ? ["inline"] : [cur.textPos, ...POSITIONS.filter((x) => x !== cur.textPos)])
           .flatMap((pos) => turns.map((turn) => ({ ...c, turn, pos })));
         let moved = null;
-        for (const w of ways) {
+        // arrows kept inside a short dimension (a chain's piece) look different: try that too
+        for (const w of [...ways, ...("hva".includes(tag.type) ? ways.map((w) => ({ ...w, inside: true })) : [])]) {
           const found = tryOne(w, S, text, ms);
           if (found && !found.d.to) return found;
           moved ??= found;

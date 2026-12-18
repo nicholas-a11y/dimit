@@ -29,6 +29,9 @@
 //   txt  the text instead of the measurement; "<>" in it stands for the measurement. Line breaks
 //        make several lines.
 //   to   [dx, dy]: the text moved by this much from its usual place (h, v, a, g)
+//   inside  true: the arrows stay inside, however short the dimension (h, v, a; a chain's pieces)
+//   skip 1 or 2: leave out the extension line at p1 or p2 (h, v, a), and a tick or dot there: the
+//        neighbouring piece of a chain draws the one they share. Set by shareJoints, not kept.
 //   turn the text's turn (h, v, a, g): "aligned" along the dimension line, "h" level, "perp" across
 //        the line (along the radius, for an angle). Absent: options.textTurn (aligned or h).
 //   pos  "above" the line (level or across text is pushed clear of it, on the side away from the
@@ -162,6 +165,8 @@ function check(o) {
     if (d.reflex && !(angleRay(d.l1, crossing(d.l1, d.l2)) && angleRay(d.l2, crossing(d.l1, d.l2)))) throw bad("reflex needs each line on one side of the vertex");
     if (d.box !== undefined && (d.type !== "l" || typeof d.box !== "boolean")) throw bad("box must be true or false, on a note");
     if (d.edge !== undefined && (!["h", "v"].includes(d.type) || !Number.isFinite(d.edge))) throw bad("edge must be a number, on a horizontal or vertical dimension");
+    if (d.inside !== undefined && (d.inside !== true || !"hva".includes(d.type))) throw bad("inside must be true, on a linear dimension");
+    if (d.skip !== undefined && (![1, 2].includes(d.skip) || !"hva".includes(d.type))) throw bad("skip must be 1 or 2, on a linear dimension");
   });
   const units = String(o.units ?? "mm");
   if (!UNITS[units]) throw new Error("units must be mm or in");
@@ -372,7 +377,8 @@ function linear(o, d) {
   const q1 = add(d.p1, mulv(n, dot(sub(d.at, d.p1), n)));
   const q2 = add(d.p2, mulv(n, dot(sub(d.at, d.p2), n)));
   const shapes = [];
-  for (const [p, q] of [[d.p1, q1], [d.p2, q2]]) {
+  for (const [p, q, k] of [[d.p1, q1, 1], [d.p2, q2, 2]]) {
+    if (d.skip === k) continue; // a chain's shared extension line: its neighbour draws it
     const v = sub(q, p), l = len(v);
     if (l > o.gap + 1e-6) { const w = unit(v); shapes.push(line(o, add(p, mulv(w, o.gap)), add(q, mulv(w, o.extend)))); }
   }
@@ -393,9 +399,11 @@ function linear(o, d) {
   const dimLine = (from, to) => inline
     ? brokenLine(o, add(q1, mulv(w, from)), add(q1, mulv(w, to)), w, s - half - from, s + half - from)
     : [line(o, add(q1, mulv(w, from)), add(q1, mulv(w, to)))];
-  if (roomInside(o, span) && (!inline || fitsBeside(o, span, s - half, s + half))) {
+  if ((d.inside === true || roomInside(o, span)) && (!inline || fitsBeside(o, span, s - half, s + half))) {
     // arrows inside, pointing out to the extension lines
-    shapes.push(...dimLine(lo, hi), arrowhead(o, q1, mulv(w, -1)), arrowhead(o, q2, w));
+    // a tick or dot at a shared joint is the neighbour's (the same mark); arrows point apart, so stay
+    const own = (k) => d.skip !== k || POINTED.has(o.arrowStyle);
+    shapes.push(...dimLine(lo, hi), ...(own(1) ? [arrowhead(o, q1, mulv(w, -1))] : []), ...(own(2) ? [arrowhead(o, q2, w)] : []));
   } else {
     // too short: arrows outside, pointing in
     const out = Math.max(2 * o.arrow, 1);
@@ -654,6 +662,35 @@ export function readTag(ps) {
     type: base === "t" ? "l" : base, edge: flags.includes("edge"), one: flags.includes("one"), across: flags.includes("across"),
     box: flags.includes("box"), text: base === "t", units: units ? "in" : "mm", ...(gap !== undefined ? { gap } : {}),
   };
+}
+
+/**
+ * Chains: where a linear dimension meets an earlier one on the same dimension line, at the same
+ * point, it leaves out its own extension line there (and its tick or dot): drawn once, cut once.
+ * Worked out afresh from the list, so a piece moved off the line gets its own back. Returns a copy
+ * with `skip` set (at most one end each).
+ */
+export function shareJoints(dims) {
+  const out = dims.map((d) => { if (!d || typeof d !== "object" || d.skip === undefined) return d; const { skip: _s, ...e } = d; return e; });
+  const ok = (d) => d && "hva".includes(d.type) && !d.edge && [d.p1, d.p2, d.at].every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
+  const lineOf = (d) => { const u = d.type === "h" ? [1, 0] : d.type === "v" ? [0, 1] : unit(sub(d.p2, d.p1)), n = perp(u); return { u, c: dot(d.at, n), n }; };
+  out.forEach((d, i) => {
+    if (!ok(d)) return;
+    const L = lineOf(d);
+    for (const k of [1, 2]) {
+      const p = d[`p${k}`];
+      if (Math.abs(dot(sub(d.at, p), L.n)) < 1e-6) continue; // on its own line: no extension line
+      const shared = out.slice(0, i).some((e) => {
+        if (!ok(e)) return false;
+        const M = lineOf(e);
+        // in line as a chain takes it (points read from a file are in line to about 0.01 mm)
+        if (Math.abs(L.u[0] * M.u[1] - L.u[1] * M.u[0]) > 1e-3 || Math.abs(M.c * dot(M.n, L.n) - L.c) > 0.01) return false;
+        return [1, 2].some((j) => e.skip !== j && len(sub(e[`p${j}`], p)) < 1e-4);
+      });
+      if (shared) { out[i] = { ...d, skip: k }; return; }
+    }
+  });
+  return out;
 }
 
 /** Options checked and in mm, as the drawing code uses them. Throws on bad options. */

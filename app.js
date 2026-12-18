@@ -2,7 +2,7 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
+import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, label, shareJoints, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
 import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, mainDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
@@ -282,7 +282,8 @@ let editing = null;          // the text editor: { i, orig } for a dimension, { 
 let history = [], future = []; // undo / redo: earlier and later dims, as JSON
 
 const setStatus = (msg, error = false) => { statusEl.textContent = msg; statusEl.classList.toggle("error", error); };
-const syncDims = () => { form.elements.dims.value = JSON.stringify(dims); };
+// a chain's joints drawn once (worked out from the whole list, so moving a piece off undoes it)
+const syncDims = () => { form.elements.dims.value = JSON.stringify(shareJoints(dims)); };
 const tol = () => 10 * pxToMm();
 
 // ---------- SVG scaffolding ----------
@@ -383,7 +384,7 @@ function drawShape(s, m, parent, stroke, width = 1, hit = false) {
   }
 }
 function safeProject(extra = []) {
-  try { return makeProject({ ...read(), dims: [...dims, ...extra] }); } catch { return null; }
+  try { return makeProject({ ...read(), dims: shareJoints([...dims, ...extra]) }); } catch { return null; }
 }
 const valid = (list) => { try { makeProject({ ...read(), dims: list }); return true; } catch { return false; } };
 
@@ -561,7 +562,7 @@ function pending() {
   if (!hover) return null;
   if (mode === "o") { const it = sizeTarget(hover); return it ? newSizeDims(it, hover) : null; }
   const at = aim();
-  if ("hva".includes(mode) && picks.length >= 2) return chainPoint() ? null : chainDims(at);
+  if ("hva".includes(mode) && picks.length >= 2) return chainPoint() || inChain() ? null : chainDims(at);
   if ("dr".includes(mode) && picks.length === 1) return circleDim(mode, picks[0].c, picks[0].r, at, swapNext ? { one: true } : {});
   if (mode === "g") return angleDim(at, levelNext());
   if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at: step45(picks[0], at), txt: "Text" };
@@ -1109,6 +1110,8 @@ function click(p) {
         if (along < 1e-6) return setStatus(`Those points are level, so the ${NAMES[mode].toLowerCase()} distance is 0. Pick another point, or use Aligned.`, true);
       }
       picks.push(p);
+    } else if (inChain()) {
+      return setStatus(`${NAMES[mode]}: that point is in the chain already. Click the next point in line, or where the dimension line goes. ${backHint()}`);
     } else if (chainPoint()) {
       picks.push(chainPoint());
       setStatus(`${NAMES[mode]}: ${picks.length} points in the chain. Click another point in line, or where the dimension line goes. ${backHint()}`);
@@ -1190,25 +1193,61 @@ function chainDir() {
   return [dx / l, dy / l];
 }
 // Is q on the line through r along u?
-const inLine = (r, q, u) => Math.abs((q[0] - r[0]) * u[1] - (q[1] - r[1]) * u[0]) < 1e-6;
+// (within 0.01 mm: coordinates saved for turned or moved shapes are rounded)
+const inLine = (r, q, u) => Math.abs((q[0] - r[0]) * u[1] - (q[1] - r[1]) * u[0]) < 0.01;
 function chainPoint() {
-  if (!"hva".includes(mode) || picks.length < 2 || !snap || drag) return null;
-  const q = snap.p, u = chainDir(), along = (r) => r[0] * u[0] + r[1] * u[1];
+  if (!"hva".includes(mode) || picks.length < 2 || drag) return null;
+  const u = chainDir(), along = (r) => r[0] * u[0] + r[1] * u[1];
   // Horizontal and Vertical: in line with any picked point; Aligned: on the line through them all
-  if (!(mode === "a" ? inLine(picks[0], q, u) : picks.some((r) => inLine(r, q, u)))) return null;
-  if (picks.some((r) => Math.abs(along(r) - along(q)) < 1e-6)) return null; // no length to a picked point
-  return q;
+  const ok = (q) => q && (mode === "a" ? inLine(picks[0], q, u) : picks.some((r) => inLine(r, q, u)))
+    && !picks.some((r) => Math.abs(along(r) - along(q)) < 0.01); // no length to a picked point
+  if (ok(snap?.p)) return snap.p;
+  // on a circle whose centre is in line: that centre, whichever snap on the circle won the pointer
+  const c = hover && drawing && activeKinds().includes("cen") ? nearestCircle(drawing, hover, tol()) : null;
+  return c && ok(c.c) ? c.c : null;
 }
+// Is the pointer on a point the chain has already (clicking it again does nothing)?
+const inChain = () => "hva".includes(mode) && picks.length >= 2 && !drag && snap && picks.some((r) => samePoint(r, snap.p));
 // The chain's dimensions, between neighbouring points (in order along it), all on one line at `at`.
+// A short piece keeps its arrows inside (outside, they would run into its neighbours' arrows)
+// down to 1.2 arrow lengths; a text too wide for its piece that would touch the text
+// before it goes to a second row (away from the part), alternately, so neighbours don't overlap.
 function chainDims(at) {
   if (picks.length === 2) return [{ type: mode, p1: picks[0], p2: picks[1], at }];
   const u = chainDir(), n = [-u[1], u[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1];
   const pts = [...picks].sort((a, b) => dot(a, u) - dot(b, u));
-  return pts.slice(1).map((b, k) => {
-    const a = pts[k], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    if (mode !== "a") return { type: mode, p1: a, p2: b, at: mode === "h" ? [m[0], at[1]] : [at[0], m[1]] };
-    const off = dot([at[0] - a[0], at[1] - a[1]], n); // the same line for every piece
-    return { type: mode, p1: a, p2: b, at: [m[0] + n[0] * off, m[1] + n[1] * off] };
+  const f = form.elements, U = UNITS[units], h = (Number(f.textSize.value) || 0) * U, arrow = (Number(f.arrow.value) || 0) * U;
+  // the text's "up" (it reads along the line, turned to be readable)
+  let deg = Math.atan2(u[1], u[0]) * 180 / Math.PI;
+  if (deg > 90.001) deg -= 180; else if (deg <= -89.999) deg += 180;
+  const up = [-Math.sin(deg * Math.PI / 180), Math.cos(deg * Math.PI / 180)];
+  const pieces = pts.slice(1).map((b, k) => {
+    const a = pts[k], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], span = dot([b[0] - a[0], b[1] - a[1]], u);
+    let d;
+    if (mode !== "a") d = { type: mode, p1: a, p2: b, at: mode === "h" ? [m[0], at[1]] : [at[0], m[1]] };
+    else {
+      const off = dot([at[0] - a[0], at[1] - a[1]], n); // the same line for every piece
+      d = { type: mode, p1: a, p2: b, at: [m[0] + n[0] * off, m[1] + n[1] * off] };
+    }
+    const w = 0.6 * h * Math.max(...label(d, Number(f.decimals.value) || 0, units).split("\n").map((l) => l.length));
+    return { d, a, m, span, w };
+  });
+  // one layout for the whole chain: inline only if every piece's text fits in its line between
+  // its two arrows; otherwise all above the line
+  const inline = f.textPos.value === "inline" && pieces.every((q) => q.span >= q.w + 1 + 2 * arrow);
+  let last = null; // the previous piece's text: [from, to] along the chain, and its row
+  return pieces.map(({ d, a, m, span, w }) => {
+    if (f.textPos.value === "inline" && !inline) d.pos = "above";
+    if (span < 2.5 * arrow && span >= 1.2 * arrow) d.inside = true;
+    if (inline) return d;
+    const c = dot(m, u), mine = [c - w / 2 - 0.5, c + w / 2 + 0.5];
+    const row = last && last.row === 0 && mine[0] < last.span[1] ? 1 : 0;
+    if (row) { // the second row goes away from the part: further out, or across the dimension line
+      const away = dot([at[0] - a[0], at[1] - a[1]], up) > 0, k = away ? 1.15 * h : -(1.32 * h + 1);
+      d.to = [up[0] * k, up[1] * k];
+    }
+    last = { span: mine, row };
+    return d;
   });
 }
 // Horizontal and Vertical: the level (or upright) line through the first point is tracked, so
@@ -1475,7 +1514,7 @@ function load(text, name, page) {
   else {
     dims = fromTool.dims; history = []; future = [];
     if (dims.length) restyled = adoptStyle(fromTool.style);
-    fileDims = { keys: new Set(dims.map(dimKey)), style: styleKey() };
+    fileDims = { keys: new Set(shareJoints(dims).map(dimKey)), style: styleKey() };
   }
   loaded = { text, name };
   drawing = d; picks = []; sel = -1; hot = -1; drag = null;
