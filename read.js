@@ -739,6 +739,58 @@ export function nearestOutline(drawing, p, tol) {
   return around.sort((a, b) => area(a.box) - area(b.box))[0] ?? nearestItem(drawing, p, tol);
 }
 
+// ---------- turned outlines: the direction most of their straight edges run in ----------
+
+const fold90 = (a) => { a = ((a % 90) + 90) % 90; return a > 45 ? a - 90 : a; }; // degrees, into (-45, 45]
+const DIR_TOL = 0.2; // degrees: edges this close count as one direction
+/**
+ * The direction (degrees, -45 to 45, mod 90) that more than half the length of an outline's
+ * straight edges runs in, or along at right angles to; 0 when that is square to the page, or when
+ * no direction has the majority (curves, mixed angles).
+ */
+export function mainDirection(segs) {
+  const lines = segs.filter((sg) => !sg.c0 && !sg.text).map((sg) => {
+    const dx = sg.b[0] - sg.a[0], dy = sg.b[1] - sg.a[1];
+    return { a: fold90((Math.atan2(dy, dx) * 180) / Math.PI), w: Math.hypot(dx, dy) };
+  }).filter((l) => l.w > 1e-6);
+  const total = lines.reduce((t, l) => t + l.w, 0);
+  if (!total) return 0;
+  const near = (x, y) => Math.abs(fold90(x - y)) <= DIR_TOL;
+  let best = 0, bestW = 0;
+  for (const l of lines) {
+    const w = lines.reduce((t, m) => t + (near(l.a, m.a) ? m.w : 0), 0);
+    if (w > bestW + 1e-9) { bestW = w; best = l.a; }
+  }
+  if (bestW <= total / 2) return 0;
+  // the length-weighted mean of the edges in that direction
+  let sum = 0;
+  for (const m of lines) if (near(best, m.a)) sum += m.w * (best + fold90(m.a - best));
+  const a = fold90(sum / bestW);
+  return Math.abs(a) < 1e-3 ? 0 : a;
+}
+
+/** The direction (as mainDirection) of the straight edge of segs within tol of p, or null. */
+export function edgeDirection(segs, p, tol) {
+  let best = null, bestD = tol;
+  for (const sg of segs) {
+    if (sg.c0 || sg.text) continue;
+    const d = distToSegment(p, sg.a, sg.b);
+    if (d <= bestD && Math.hypot(sg.b[0] - sg.a[0], sg.b[1] - sg.a[1]) > 1e-6) {
+      bestD = d;
+      const a = fold90((Math.atan2(sg.b[1] - sg.a[1], sg.b[0] - sg.a[0]) * 180) / Math.PI);
+      best = Math.abs(a) < 1e-3 ? 0 : a;
+    }
+  }
+  return best;
+}
+
+/** The box of segs in a frame turned by deg (u along deg, v at right angles): [u0, v0, u1, v1]. */
+export function boxAlong(segs, deg) {
+  const r = (deg * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+  const pts = segs.flatMap((sg) => flatten(sg, sg.c0 ? 32 : 1)).map(([x, y]) => [x * c + y * s, -x * s + y * c]);
+  return boxOf(pts);
+}
+
 /** The top-level item whose outline is nearest p (within tol), else the smallest whose box contains p. */
 export function nearestItem(drawing, p, tol) {
   let best = null, bestD = tol;

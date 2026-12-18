@@ -3,7 +3,7 @@
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
 import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
-import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, defaultMaterialLayer } from "./read.js";
+import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, mainDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
@@ -23,7 +23,7 @@ const PROMPTS = {
   d: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
   r: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes (hold Shift for steps of 45°)."],
-  o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added. Shift+click: the whole object or group."],
+  o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added, along its edges if it's turned (hover a straight edge to measure along that one). Shift+click: the whole object or group."],
 };
 const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
 const ANGLE_POINTS = [ANGLE_LINES[0], "Click the vertex: the corner, or an arc's centre.", "Click the other end.", ANGLE_LINES[2]];
@@ -511,10 +511,22 @@ function picksPoint() {
   return false;
 }
 
+// The direction Size measures a part along (degrees, -45 to 45): the straight edge under the
+// pointer, else the direction most of its straight edges run in; 0 is square to the page.
+const sizeAngle = (it, p) => (p ? edgeDirection(it.segs, p, tol()) : null) ?? mainDirection(it.segs);
+
 // Overall size of a part: its width and height (only the width for a horizontal line, only the
 // height for a vertical one). edge: the line follows the Overall offset field until it's dragged.
-function sizeDims(it) {
+// A part turned on the page (deg) gets aligned dimensions along and across its edges instead.
+function sizeDims(it, deg = 0) {
   const off = (Number(form.elements.offset.value) || 0) * UNITS[units];
+  if (deg) {
+    const [u0, v0, u1, v1] = boxAlong(it.segs, deg), r = (deg * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
+    const P = (u, v) => [u * c - v * sn, u * sn + v * c], out = [];
+    if (u1 - u0 > 1e-6) out.push({ type: "a", p1: P(u0, v1), p2: P(u1, v1), at: P((u0 + u1) / 2, v1 + off) });
+    if (v1 - v0 > 1e-6) out.push({ type: "a", p1: P(u0, v0), p2: P(u0, v1), at: P(u0 - off, (v0 + v1) / 2) });
+    return out;
+  }
   const [x0, y0, x1, y1] = it.box, out = [];
   // the width above the part and the height on its left, so both values read on the outside
   if (x1 - x0 > 1e-6) out.push({ type: "h", p1: [x0, y1], p2: [x1, y1], at: [(x0 + x1) / 2, y1 + off], edge: y1 });
@@ -526,12 +538,12 @@ function sizeDims(it) {
 // wherever its line was moved to. Size leaves these out, so clicking an outline again adds nothing.
 const near2 = (a, b) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
 const alreadyThere = (d) => dims.some((e) => e.type === d.type && e.p1 && ((near2(e.p1, d.p1) && near2(e.p2, d.p2)) || (near2(e.p1, d.p2) && near2(e.p2, d.p1))));
-const newSizeDims = (it) => sizeDims(it).filter((d) => !alreadyThere(d));
+const newSizeDims = (it, p) => sizeDims(it, sizeAngle(it, p)).filter((d) => !alreadyThere(d));
 
 /** The dimension (or, for Size, dimensions) the next click would add, to show faded. */
 function pending() {
   if (!hover) return null;
-  if (mode === "o") { const it = sizeTarget(hover); return it ? newSizeDims(it) : null; }
+  if (mode === "o") { const it = sizeTarget(hover); return it ? newSizeDims(it, hover) : null; }
   const at = aim();
   if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
   if ("dr".includes(mode) && picks.length === 1) return circleDim(mode, picks[0].c, picks[0].r, at, swapNext ? { one: true } : {});
@@ -617,7 +629,13 @@ function renderOverlay() {
   if (mode === "o" && hover && drawing) {
     const it = sizeTarget(hover);
     const m = 4 * k; // a margin, so a straight line's flat box still shows
-    if (it) el("rect", { x: it.box[0] - m, y: it.box[1] - m, width: it.box[2] - it.box[0] + 2 * m, height: it.box[3] - it.box[1] + 2 * m, fill: "rgba(224,123,0,.08)", stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
+    const deg = it ? sizeAngle(it, hover) : 0;
+    if (it && !deg) el("rect", { x: it.box[0] - m, y: it.box[1] - m, width: it.box[2] - it.box[0] + 2 * m, height: it.box[3] - it.box[1] + 2 * m, fill: "rgba(224,123,0,.08)", stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
+    if (it && deg) { // the box turned with the part
+      const [u0, v0, u1, v1] = boxAlong(it.segs, deg), r = (deg * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
+      const pts = [[u0 - m, v0 - m], [u1 + m, v0 - m], [u1 + m, v1 + m], [u0 - m, v1 + m]].map(([u, v]) => `${u * c - v * sn},${u * sn + v * c}`).join(" ");
+      el("polygon", { points: pts, fill: "rgba(224,123,0,.08)", stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
+    }
     if (it?.segs.length) el("path", { d: segPath(it.segs), fill: "none", stroke: "#e07b00", "stroke-width": 2.5, opacity: 0.7, "vector-effect": "non-scaling-stroke" }, gOverlay);
   }
   placeToolbar();
@@ -1119,9 +1137,9 @@ function click(p) {
   } else if (mode === "o") {
     const it = sizeTarget(p);
     if (!it) return setStatus("No part there. Click on a shape's outline.", true);
-    const all = sizeDims(it), add = all.filter((d) => !alreadyThere(d));
+    const all = sizeDims(it, sizeAngle(it, p)), add = all.filter((d) => !alreadyThere(d));
     if (!all.length) return setStatus("That part is a single point, so it has no size.", true);
-    if (!add.length) return setStatus(`That outline already has its ${all.length > 1 ? "width and height" : all[0].type === "h" ? "width" : "height"}. Click another outline. ${backHint()}`, true);
+    if (!add.length) return setStatus(`That outline already has its ${all.length > 1 ? "width and height" : all[0].type === "v" ? "height" : "width"}. Click another outline. ${backHint()}`, true);
     commit([...dims, ...add]);
   }
   prompt(); refreshSnap();
