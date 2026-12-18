@@ -17,7 +17,7 @@ export const STEPS = [
   { title: "Place it", icons: ["a"],
     text: "Click two points, then where the dimension goes. For a circle, click it, then the label; tap Alt to swap the arrows (one from outside, or on the circle); hold Shift for steps of 45° (a note's leader too). For a diameter, Shift and back to the centre locks the line; the text then goes on a leader from the centre. For a note, hold Alt for text alone; tick Box for a box round it." },
   { title: "Change it", icons: ["s", "undo"],
-    text: `Select a dimension to drag it. Double-click to edit its text. Delete removes it, ${KEYS.undo} undoes. Esc or a right-click steps back; in Select, a right-click takes up the last tool again.` },
+    text: `Select a dimension to drag it. Double-click to edit its text, and turn it (Horizontal, Perp.) or put it Inline; the style row sets these for all. Delete removes it, ${KEYS.undo} undoes. Esc or a right-click steps back; in Select, a right-click takes up the last tool again.` },
   { title: "Style", icons: ["layer", "font", "textSize", "arrow"],
     text: "The third row sets the layer, text, decimals and arrows." },
   { title: "Title block", icons: ["sheet"],

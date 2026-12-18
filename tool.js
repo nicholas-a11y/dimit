@@ -29,6 +29,10 @@
 //   txt  the text instead of the measurement; "<>" in it stands for the measurement. Line breaks
 //        make several lines.
 //   to   [dx, dy]: the text moved by this much from its usual place (h, v, a, g)
+//   turn the text's turn (h, v, a, g): "aligned" along the dimension line, "h" level, "perp" across
+//        the line (along the radius, for an angle). Absent: options.textTurn (aligned or h).
+//   pos  "above" the line (level or across text is pushed clear of it, on the side away from the
+//        part) or "inline", centred on the line in a break in it. Absent: options.textPos.
 //   edge the part's edge (y for h, x for v), from Overall size: the dimension line then follows the
 //        offset option, at edge - offset (below or left of the edge) or edge + offset (above or right,
 //        whichever side the line is on). Dragging the line takes it off.
@@ -76,6 +80,7 @@ const roomInside = (o, length) => length >= 2.5 * o.arrow || !POINTED.has(o.arro
 // lengths (text size, arrow, gap, overshoot, offset) in inches too.
 export const UNITS = { mm: 1, in: 25.4 };
 
+export const TURNS = ["aligned", "h", "perp"], POSITIONS = ["above", "inline"];
 export const DEFAULTS = {
   units: "mm",
   layer: 30,        // T1: never cut or engraved unless the user enables it
@@ -84,6 +89,8 @@ export const DEFAULTS = {
   font: "Arial",
   arrow: 3,         // arrowhead length, mm (the size of a dot or tick)
   arrowStyle: "arrow", // one of ARROW_STYLES
+  textTurn: "aligned", // dimension text along its line ("aligned") or always level ("h")
+  textPos: "above",    // dimension text above its line, or "inline" in a break in it
   gap: 2,           // gap between the part and an extension line, mm
   extend: 2,        // how far extension lines run past the dimension line, mm
   offset: 5,        // distance of "overall size" dimensions from the part edge, mm
@@ -148,6 +155,8 @@ function check(o) {
     if (d.txt !== undefined && (typeof d.txt !== "string" || d.txt.length > 500)) throw bad("txt must be text (at most 500 characters)");
     if (d.to !== undefined && !isPoint(d.to)) throw bad("to must be a point [dx, dy]");
     if (d.one !== undefined && (!["d", "r"].includes(d.type) || typeof d.one !== "boolean")) throw bad("one must be true or false, on a diameter or radius");
+    if (d.turn !== undefined && (!"hvag".includes(d.type) || !TURNS.includes(d.turn))) throw bad("turn must be aligned, h or perp, on a linear or angle dimension");
+    if (d.pos !== undefined && (!"hvag".includes(d.type) || !POSITIONS.includes(d.pos))) throw bad("pos must be above or inline, on a linear or angle dimension");
     if (d.across !== undefined && (d.type !== "d" || typeof d.across !== "number" || !(d.across >= 0 && d.across < 180))) throw bad("across must be an angle from 0 to 180 (degrees), on a diameter");
     if (d.reflex !== undefined && (d.type !== "g" || typeof d.reflex !== "boolean")) throw bad("reflex must be true or false, on an angle");
     if (d.reflex && !(angleRay(d.l1, crossing(d.l1, d.l2)) && angleRay(d.l2, crossing(d.l1, d.l2)))) throw bad("reflex needs each line on one side of the vertex");
@@ -171,10 +180,13 @@ function check(o) {
   if (!font) throw new Error("font can't be empty");
   const tb = checkTitleBlock(o.tb ?? TB_DEFAULTS);
   tb.values = { ...tb.values, units }; // the title block always names the units the numbers are in
+  const textTurn = String(o.textTurn ?? "aligned"), textPos = String(o.textPos ?? "above");
+  if (!["aligned", "h"].includes(textTurn)) throw new Error("textTurn must be aligned or h");
+  if (!POSITIONS.includes(textPos)) throw new Error("textPos must be above or inline");
   const mirror = String(o.mirror ?? "");
   if (!["", "x", "y", "xy"].includes(mirror)) throw new Error('mirror must be "", "x", "y" or "xy"');
   return {
-    layer: lay, decimals, units, font, dims, arrowStyle, tb, mirror,
+    layer: lay, decimals, units, font, dims, arrowStyle, textTurn, textPos, tb, mirror,
     textSize: mm("textSize", 0.5, 100), arrow: mm("arrow", 0, 50), gap: mm("gap", 0, 50), extend: mm("extend", 0, 50),
   };
 }
@@ -275,6 +287,36 @@ function sideText(o, at, side, str) {
 }
 const textWidth = (o, str) => CHAR_W * o.textSize * Math.max(...linesOf(str).map((l) => l.length));
 
+// A dimension's text turned to read along `dir` (kept readable). Inline: centred on p. Otherwise
+// pushed off p towards `away` until its whole box is `clear` mm from p (so horizontal or
+// perpendicular text clears the dimension line on the side away from the part). Returns the shape,
+// the centre, the reading direction ex, its "up" ey, and the block's width and height.
+function placedText(o, p, dir, away, str, clear, inline = false) {
+  let a = (Math.atan2(dir[1], dir[0]) * 180) / Math.PI;
+  if (a > 90.001) a -= 180; else if (a <= -89.999) a += 180;
+  const r = (a * Math.PI) / 180, ex = [Math.cos(r), Math.sin(r)], ey = [-Math.sin(r), Math.cos(r)];
+  const h = o.textSize, block = CAP * h + (linesOf(str).length - 1) * LINE * h, W = textWidth(o, str);
+  const C = inline ? p : add(p, mulv(away, clear + Math.abs(dot(away, ex)) * W / 2 + Math.abs(dot(away, ey)) * block / 2));
+  const q = sub(C, mulv(ey, block / 2)); // LightBurn's origin: the last line's baseline, centred
+  return { shape: text({ layer: o.layer, x: q[0], y: q[1], text: str, size: h, font: o.font, alignH: "center", alignV: "baseline", rotation: Math.abs(a) < 1e-9 ? 0 : a }), centre: C, ex, ey, W, block };
+}
+// Inline text left out of a line of length L from s0 to s1: arrows go inside only if enough of the
+// line is left to show between them.
+function fitsBeside(o, L, s0, s1) {
+  return !POINTED.has(o.arrowStyle) || Math.max(0, Math.min(L, s0)) + Math.max(0, L - Math.max(0, s1)) >= Math.max(2 * o.arrow, 1);
+}
+// Does a break of half-width h around s cover the point x?
+const covers = (s, h, x) => s - h < x && x < s + h;
+// Half the room a text block takes along direction w, with a little to spare.
+const halfAlong = (t, w) => Math.abs(dot(w, t.ex)) * t.W / 2 + Math.abs(dot(w, t.ey)) * t.block / 2 + 0.5;
+// A straight line from a to b (along w) with the stretch [s0, s1] (from a) left out, for inline text.
+function brokenLine(o, a, b, w, s0, s1) {
+  const L = dot(sub(b, a), w), out = [];
+  if (s0 > 1e-6) out.push(line(o, a, add(a, mulv(w, Math.min(s0, L)))));
+  if (s1 < L - 1e-6) out.push(line(o, add(a, mulv(w, Math.max(s1, 0))), b));
+  return out;
+}
+
 // The inked width of one line of text, in mm, for a note's box. LightBurn aligns text by its ink,
 // so the box follows the ink. The page measures it in a canvas (setTextMeasure); without one it's
 // estimated. Reading a box back takes the width from the file (withTextWidth).
@@ -336,19 +378,29 @@ function linear(o, d) {
   }
   const span = len(sub(q2, q1)), w = span > 1e-9 ? unit(sub(q2, q1)) : u;
   const mid = mulv(add(q1, q2), 0.5), str = label(d, o.decimals, o.units);
-  const anchor = d.to ? add(mid, d.to) : mid;
-  // the line runs under moved text, if that is beyond an end
-  const s = dot(sub(anchor, q1), w), half = textWidth(o, str) / 2 + 0.5;
+  const anchor = d.to ? add(mid, d.to) : mid, clear = 0.3 * o.textSize + 0.5;
+  // away from the part: the side of the dimension line its extension lines don't come from
+  const side = dot(sub(d.at, mulv(add(d.p1, d.p2), 0.5)), n), away = mulv(n, side < 0 ? -1 : 1);
+  const turn = d.turn ?? o.textTurn;
+  const textAt = (inline) => turn === "aligned" && !inline ? { ...label_(o, anchor, w, str, clear), ex: w, ey: n, W: textWidth(o, str), block: 0 }
+    : placedText(o, anchor, turn === "h" ? [1, 0] : turn === "perp" ? n : w, away, str, clear, inline);
+  // inline text that would cover an end of the dimension (too wide for it) sits beside the line
+  let inline = (d.pos ?? o.textPos) === "inline", t = textAt(inline);
+  if (inline) { const s = dot(sub(t.centre, q1), w), h = halfAlong(t, w); if (covers(s, h, 0) || covers(s, h, span)) t = textAt(inline = false); }
+  // the line runs under moved text, if that is beyond an end; inline text sits in a break in it
+  const s = dot(sub(t.centre, q1), w), half = halfAlong(t, w);
   const lo = d.to ? Math.min(0, s - half) : 0, hi = d.to ? Math.max(span, s + half) : span;
-  if (roomInside(o, span)) {
+  const dimLine = (from, to) => inline
+    ? brokenLine(o, add(q1, mulv(w, from)), add(q1, mulv(w, to)), w, s - half - from, s + half - from)
+    : [line(o, add(q1, mulv(w, from)), add(q1, mulv(w, to)))];
+  if (roomInside(o, span) && (!inline || fitsBeside(o, span, s - half, s + half))) {
     // arrows inside, pointing out to the extension lines
-    shapes.push(line(o, add(q1, mulv(w, lo)), add(q1, mulv(w, hi))), arrowhead(o, q1, mulv(w, -1)), arrowhead(o, q2, w));
+    shapes.push(...dimLine(lo, hi), arrowhead(o, q1, mulv(w, -1)), arrowhead(o, q2, w));
   } else {
     // too short: arrows outside, pointing in
     const out = Math.max(2 * o.arrow, 1);
-    shapes.push(line(o, add(q1, mulv(w, Math.min(lo, -out))), add(q1, mulv(w, Math.max(hi, span + out)))), arrowhead(o, q1, w), arrowhead(o, q2, mulv(w, -1)));
+    shapes.push(...dimLine(Math.min(lo, -out), Math.max(hi, span + out)), arrowhead(o, q1, w), arrowhead(o, q2, mulv(w, -1)));
   }
-  const t = label_(o, anchor, w, str, 0.3 * o.textSize + 0.5);
   shapes.push(t.shape);
   return { shapes, grips: [{ key: "p1", p: d.p1, snap: true }, { key: "p2", p: d.p2, snap: true }, { key: "at", p: mid, snap: true }, { key: "text", p: t.centre }] };
 }
@@ -410,17 +462,41 @@ function angular(o, d) {
   }
   const tan = (a) => mulv([-Math.sin(a), Math.cos(a)], sg); // direction of the sweep at angle a
   const e1 = polar(c, R, a1), e2 = polar(c, R, a2);
-  if (R > 1e-9 && roomInside(o, R * Math.abs(sweep))) {
-    shapes.push(arc(o, c, R, a1, sweep), arrowhead(o, e1, mulv(tan(a1), -1)), arrowhead(o, e2, tan(a2)));
+  const am = a1 + sweep / 2, mid = polar(c, R, am), str = label(d, o.decimals, o.units);
+  const anchor = d.to ? add(mid, d.to) : mid;
+  const ra = Math.atan2(anchor[1] - c[1], anchor[0] - c[0]), radial = [Math.cos(ra), Math.sin(ra)];
+  const along = [-Math.sin(ra), Math.cos(ra)], clear = 0.3 * o.textSize + 0.5;
+  const turn = d.turn ?? o.textTurn;
+  const textAt = (inline) => turn === "aligned" && !inline ? label_(o, anchor, along, str, clear, radial)
+    : placedText(o, anchor, turn === "h" ? [1, 0] : turn === "perp" ? radial : along, radial, str, clear, inline);
+  // inline text that would cover an end of the arc (too wide for it) sits beside the arc
+  let inline = (d.pos ?? o.textPos) === "inline", t = textAt(inline);
+  if (inline && R > 1e-9) {
+    const tau = 2 * Math.PI, rel = ((((ra - a1) * sg) % tau) + tau) % tau, h = halfAlong(t, along) / R, n = Math.abs(sweep);
+    if (covers(rel, h, 0) || covers(rel, h, n) || covers(rel - tau, h, 0) || h >= Math.PI) t = textAt(inline = false);
+  }
+  // inline text sits in a break in the arc, centred on the text's angle
+  const arcOf = (from, sw) => {
+    if (!inline || R < 1e-9) return [arc(o, c, R, from, sw)];
+    const half = Math.min(halfAlong(t, along) / R, Math.PI);
+    const tau = 2 * Math.PI, rel = ((((ra - from) * sg) % tau) + tau) % tau; // along the sweep from its start
+    const g0 = rel - half, g1 = rel + half, n = Math.abs(sw), out = [];
+    if (g0 > 1e-6) out.push(arc(o, c, R, from, Math.min(g0, n) * sg));
+    if (g1 < n - 1e-6) out.push(arc(o, c, R, from + Math.max(g1, 0) * sg, (n - Math.max(g1, 0)) * sg));
+    return g0 > n || g1 < 0 ? [arc(o, c, R, from, sw)] : out;
+  };
+  const fits = () => {
+    if (!inline) return true;
+    const tau = 2 * Math.PI, rel = ((((ra - a1) * sg) % tau) + tau) % tau, half = halfAlong(t, along) / R;
+    return fitsBeside(o, R * Math.abs(sweep), R * (rel - half), R * (rel + half));
+  };
+  if (R > 1e-9 && roomInside(o, R * Math.abs(sweep)) && fits()) {
+    shapes.push(...arcOf(a1, sweep), arrowhead(o, e1, mulv(tan(a1), -1)), arrowhead(o, e2, tan(a2)));
   } else if (R > 1e-9) {
     // too short: the arc runs on past both ends, arrows outside pointing in
     const out = Math.min(Math.max(2 * o.arrow, 1) / R, Math.PI / 2) * sg;
-    shapes.push(arc(o, c, R, a1 - out, sweep + 2 * out), arrowhead(o, e1, tan(a1)), arrowhead(o, e2, mulv(tan(a2), -1)));
+    shapes.push(...arcOf(a1 - out, sweep + 2 * out), arrowhead(o, e1, tan(a1)), arrowhead(o, e2, mulv(tan(a2), -1)));
   }
-  const am = a1 + sweep / 2, mid = polar(c, R, am), str = label(d, o.decimals, o.units);
-  const anchor = d.to ? add(mid, d.to) : mid;
-  const ra = Math.atan2(anchor[1] - c[1], anchor[0] - c[0]);
-  const t = label_(o, anchor, [-Math.sin(ra), Math.cos(ra)], str, 0.3 * o.textSize + 0.5, unit(sub(anchor, c)));
   shapes.push(t.shape);
   return {
     shapes,

@@ -679,22 +679,42 @@ function openEditor(i, leader = null) {
   if (i < 0 && !leader) return;
   const d = leader ?? dims[i];
   editing = leader ? { leader } : { i, orig: structuredClone(d) };
-  const g = leader ? null : gDims.querySelector(`[data-i="${i}"] text`);
   const w = wrap.getBoundingClientRect();
-  let x, y;
-  if (g) { const r = g.getBoundingClientRect(); x = r.left - w.left; y = r.bottom - w.top + 4; }
-  else [x, y] = toScreen(leader.at).map((v, j) => v + (j ? 10 : 6));
   editBox.value = leader ? "" : d.txt ?? "<>";
   $("boxWrap").hidden = d.type !== "l";
   boxChk.checked = !!d.box;
+  $("placeWrap").hidden = !!leader || !"hvag".includes(d.type);
+  if (!leader) { editing.turn = d.turn ?? "style"; editing.pos = d.pos ?? "style"; showPlace(); }
   $("editHint").textContent = d.type === "l"
     ? "Type the note's text. Enter applies, Shift+Enter starts a new line, Esc cancels."
     : "<> is the measured value; type around it (e.g. 4× <> THRU) or replace it. Enter applies, Shift+Enter: new line, Esc cancels.";
   editor.hidden = false;
-  editor.style.left = `${Math.min(Math.max(x, 4), w.width - editor.offsetWidth - 4)}px`;
-  editor.style.top = `${Math.min(Math.max(y, 4), w.height - editor.offsetHeight - 4)}px`;
+  if (leader) {
+    const [x, y] = toScreen(leader.at).map((v, j) => v + (j ? 10 : 6));
+    editor.style.left = `${Math.min(Math.max(x, 4), w.width - editor.offsetWidth - 4)}px`;
+    editor.style.top = `${Math.min(Math.max(y, 4), w.height - editor.offsetHeight - 4)}px`;
+  }
   editBox.focus(); editBox.select();
   renderDims(); renderOverlay();
+  placeEditor(true);
+  requestAnimationFrame(() => placeEditor()); // the text's final place, once the page has redrawn
+}
+// The editor never covers the text it edits: below the text, else above, right or left of it. It
+// stays put while the text moves or grows, unless the text comes under it.
+function placeEditor(fresh = false) {
+  if (!editing || editing.leader) return;
+  const texts = [...gDims.querySelectorAll(`[data-i="${editing.i}"] text`)];
+  if (!texts.length) return;
+  const w = wrap.getBoundingClientRect(), rs = texts.map((t) => t.getBoundingClientRect());
+  const t = { l: Math.min(...rs.map((r) => r.left)) - w.left, t: Math.min(...rs.map((r) => r.top)) - w.top, r: Math.max(...rs.map((r) => r.right)) - w.left, b: Math.max(...rs.map((r) => r.bottom)) - w.top };
+  const ew = editor.offsetWidth, eh = editor.offsetHeight, m = 6;
+  const over = (x, y) => x < t.r + 2 && x + ew > t.l - 2 && y < t.b + 2 && y + eh > t.t - 2;
+  if (!fresh && !over(editor.offsetLeft, editor.offsetTop)) return;
+  const clampX = (x) => Math.min(Math.max(x, 4), w.width - ew - 4), clampY = (y) => Math.min(Math.max(y, 4), w.height - eh - 4);
+  const tries = [[clampX(t.l), t.b + m], [clampX(t.l), t.t - m - eh], [t.r + m, clampY(t.t)], [t.l - m - ew, clampY(t.t)]];
+  const fits = ([x, y]) => x >= 4 && y >= 4 && x + ew <= w.width - 4 && y + eh <= w.height - 4 && !over(x, y);
+  const [x, y] = tries.find(fits) ?? tries.map(([x, y]) => [clampX(x), clampY(y)]).find(([x, y]) => !over(x, y)) ?? [clampX(t.l), clampY(t.b + m)];
+  editor.style.left = `${x}px`; editor.style.top = `${y}px`;
 }
 function closeEditor(apply) {
   if (!editing) return;
@@ -707,26 +727,58 @@ function closeEditor(apply) {
   }
   dims[ed.i] = ed.orig; // undo the live preview, then commit properly
   if (apply) {
-    const d = editedFrom(ed.orig, txt);
+    const d = editedFrom(ed.orig, txt, ed);
     if (JSON.stringify(d) !== JSON.stringify(ed.orig)) commit(dims.map((x, j) => (j === ed.i ? d : x)));
     else changed();
   } else changed();
 }
 // The dimension being edited with the editor's text, and for a note its Box. A note keeps its text
 // when the box is emptied; a dimension goes back to its measurement.
-function editedFrom(orig, txt) {
+function editedFrom(orig, txt, ed = editing) {
   const d = structuredClone(orig);
   if (txt.trim() && txt !== "<>") d.txt = txt; else if (d.type !== "l") delete d.txt;
   if (d.type === "l") { if (boxChk.checked) d.box = true; else delete d.box; }
+  if ("hvag".includes(d.type) && ed?.turn) {
+    if (ed.turn === "style") delete d.turn; else d.turn = ed.turn;
+    if (ed.pos === "style") delete d.pos; else d.pos = ed.pos;
+  }
   return d;
 }
+// The text's turn and place in the editor: "style" follows the style bar (named on the button).
+const STYLE_NAMES = { aligned: "Aligned", h: "Horizontal", above: "Above", inline: "Inline" };
+// "Style" names what the style row gives; the other buttons are only the choices that differ from it
+// (a dimension's own setting that matches the row is the same as Style).
+function showPlace() {
+  const f = form.elements;
+  for (const [key, row] of [["turn", f.textTurn.value], ["pos", f.textPos.value]]) {
+    if (editing[key] === row) editing[key] = "style";
+    const own = editing[key];
+    for (const b of editor.querySelectorAll(`[data-${key}]`)) {
+      const v = b.dataset[key];
+      b.setAttribute("aria-pressed", v === own);
+      b.hidden = v === row;
+      if (v === "style") {
+        b.textContent = `Style: ${STYLE_NAMES[row]}`;
+        b.title = `Follow the style row (now ${STYLE_NAMES[row]}): changes with it`;
+      }
+    }
+  }
+}
+editor.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-turn], [data-pos]");
+  if (!b || !editing || editing.leader) return;
+  if (b.dataset.turn) editing.turn = b.dataset.turn; else editing.pos = b.dataset.pos;
+  showPlace();
+  dims[editing.i] = editedFrom(editing.orig, editBox.value); syncDims();
+  renderDims(); renderOverlay(); placeEditor();
+});
 const boxChk = $("editBoxChk");
 editBox.addEventListener("input", () => {
   if (!editing) return;
   const txt = editBox.value;
   if (editing.leader) editing.leader.txt = txt.trim() ? txt : "Text";
   else { dims[editing.i] = editedFrom(editing.orig, txt); syncDims(); }
-  renderDims();
+  renderDims(); placeEditor();
 });
 boxChk.addEventListener("change", () => {
   if (!editing) return;
@@ -1279,6 +1331,8 @@ function adoptStyle(st) {
   if (st.font) f.font.value = st.font;
   if (Number.isInteger(st.layer)) f.layer.value = st.layer;
   if (ARROW_STYLES[st.arrowStyle]) f.arrowStyle.value = st.arrowStyle;
+  if (st.textTurn) f.textTurn.value = st.textTurn;
+  if (st.textPos) f.textPos.value = st.textPos;
   if (Number.isInteger(st.decimals)) f.decimals.value = st.decimals;
   showArrowPic();
   const { dims: _d, tb: _t, mirror: _m, ...style } = read();

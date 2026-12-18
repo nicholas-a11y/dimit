@@ -14,7 +14,7 @@
 // for each kind, which shapes come first, then the arrowheads, then the text. A group only counts
 // when drawing the dimension read from it gives the group again, shape for shape, within 0.01 mm.
 
-import { DEFAULTS, UNITS, ARROW_STYLES, checkOptions, dimShapes, readTag, gapCode, value, withTextWidth, followEdge, LINE, PAD } from "./tool.js";
+import { DEFAULTS, TURNS, POSITIONS, UNITS, ARROW_STYLES, checkOptions, dimShapes, readTag, gapCode, value, withTextWidth, followEdge, LINE, PAD } from "./tool.js";
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -234,6 +234,24 @@ function angularCandidates(tag, pre, tips, S) {
   return out;
 }
 
+// Inline text breaks the dimension line (or arc) in two: read the two pieces as one.
+function inlineCandidates(tag, pre, tips, S, offset) {
+  if (!"hvag".includes(tag.type) || pre.length < 2) return [];
+  const [x, y] = pre.slice(-2), rest = pre.slice(0, -2);
+  let whole;
+  if (tag.type === "g") {
+    if (x.kind !== "arc" || y.kind !== "arc") return [];
+    whole = { kind: "arc", pts: [...x.pts, ...y.pts], segs: [...x.segs, ...y.segs] };
+  } else {
+    if (x.kind !== "line2" || y.kind !== "line2") return [];
+    const [a, b] = x.pts, [c, e] = y.pts, w = unit(sub(e, a));
+    if ([b, c].some((p) => Math.abs(cross(sub(p, a), w)) > 1e-4) || dot(sub(c, b), w) < 0) return [];
+    whole = { kind: "line2", pts: [a, e] };
+  }
+  const cands = tag.type === "g" ? angularCandidates(tag, [...rest, whole], tips, S) : linearCandidates(tag, [...rest, whole], tips, S, offset);
+  return cands.map((d) => ({ ...d, inline: true }));
+}
+
 // A note. Plain with a leader: the leader's bend is `at`. Text only: `at` is where its lines start,
 // level with their middle. Boxed: `at` is on the side of the box (where the leader meets it), and
 // the text's width comes from the box (the page measured it when it was sent).
@@ -328,6 +346,20 @@ export function recognise(drawing, options = {}) {
     if (found) { result.dims.push(found.d); result.items.add(g.index); for (const [k, v] of Object.entries(found.S)) if (v !== undefined && !(k === "gap" && tag.noGap)) result.style[k] ??= v; }
     else result.failed++;
   }
+  // The text's turn and place: the most usual becomes the style; the others stay on their dimension.
+  const most = (k, allowed) => {
+    const n = {};
+    for (const d of result.dims) if (allowed.includes(d[k])) n[d[k]] = (n[d[k]] ?? 0) + 1;
+    const own = cur[k === "turn" ? "textTurn" : "textPos"];
+    return Object.keys(n).sort((a, b) => n[b] - n[a] || (b === own) - (a === own))[0];
+  };
+  const turn = most("turn", ["aligned", "h"]), pos = most("pos", POSITIONS);
+  if (turn) result.style.textTurn = turn;
+  if (pos) result.style.textPos = pos;
+  for (const d of result.dims) {
+    if (d.turn !== undefined && d.turn === (turn ?? cur.textTurn)) delete d.turn;
+    if (d.pos !== undefined && d.pos === (pos ?? cur.textPos)) delete d.pos;
+  }
   return result;
 
   function readOne(g, tag) {
@@ -347,9 +379,21 @@ export function recognise(drawing, options = {}) {
         : tag.type === "g" ? angularCandidates(tag, pre, tips, S)
         : tag.type === "d" || tag.type === "r" ? circularCandidates(tag, pre, tips, { ...S, arrowNow: cur.arrow }, circles, text)
         : linearCandidates(tag, pre, tips, S, offset);
-      for (const d0 of cands) {
-        const found = tryOne(d0, S, text, ms);
-        if (found) return found;
+      // the text can be turned and inline: try each (the page's own style first, as some look
+      // alike), preferring one that needs no move (`to`)
+      const hvag = "hvag".includes(tag.type);
+      const turns = [cur.textTurn, ...TURNS.filter((x) => x !== cur.textTurn)];
+      for (const d0 of [...cands, ...inlineCandidates(tag, pre, tips, S, offset)]) {
+        const { inline, ...c } = d0;
+        const ways = !hvag ? [c] : (inline ? ["inline"] : [cur.textPos, ...POSITIONS.filter((x) => x !== cur.textPos)])
+          .flatMap((pos) => turns.map((turn) => ({ ...c, turn, pos })));
+        let moved = null;
+        for (const w of ways) {
+          const found = tryOne(w, S, text, ms);
+          if (found && !found.d.to) return found;
+          moved ??= found;
+        }
+        if (moved) return moved;
       }
     }
     return null;
@@ -367,11 +411,14 @@ export function recognise(drawing, options = {}) {
     const t = textOf(d0, text.str, S.units);
     const d = { ...d0 };
     if (t.txt !== undefined) d.txt = t.txt;
-    const o = checkOptions({
-      ...options, dims: "[]", units: S.units, layer: S.layer, font: S.font, arrowStyle: S.arrowStyle,
-      decimals: t.decimals ?? cur.decimals, textSize: S.textSize / U, gap: S.gap / U,
-      arrow: (S.arrow ?? cur.arrow) / U, extend: (S.extend ?? cur.extend) / U, offset: offset / U,
-    });
+    let o; // a candidate whose lengths are out of range isn't the one
+    try {
+      o = checkOptions({
+        ...options, dims: "[]", units: S.units, layer: S.layer, font: S.font, arrowStyle: S.arrowStyle,
+        decimals: t.decimals ?? cur.decimals, textSize: S.textSize / U, gap: S.gap / U,
+        arrow: (S.arrow ?? cur.arrow) / U, extend: (S.extend ?? cur.extend) / U, offset: offset / U,
+      });
+    } catch { return null; }
     Object.assign(d, followEdge(d, offset));
     let drawn;
     try {
