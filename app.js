@@ -419,7 +419,7 @@ function resetAcross(d = null) {
 }
 // Follow the pointer p (not the snap: the Centre snap would pull it in from further out) for a
 // diameter on circle (c, r). With Shift held and the pointer more than halfway in from the edge,
-// resting on the centre locks. Locked, resting there again unlocks, after the pointer has been
+// the ring offers to lock (Shift can then be let go) and resting on the centre locks. Locked, resting there again unlocks, after the pointer has been
 // away. The status line says what resting there would do.
 function trackCentre(c, r, p) {
   if (!p) return;
@@ -428,13 +428,13 @@ function trackCentre(c, r, p) {
   if (lockAcross === null) {
     const was = offerLock;
     if (shiftHeld && dist < r / 2) offerLock = true;
-    else if (!shiftHeld || dist > Math.max(r, AWAY_PX * pxToMm())) offerLock = false;
-    if (offerLock && !was) setStatus("Diameter: rest on the centre to lock the dimension line; the text then goes on a leader from the centre.");
+    else if (dist > Math.max(r, AWAY_PX * pxToMm())) offerLock = false; // once offered, Shift can be let go
+    if (offerLock && !was) setStatus("Diameter: rest on the centre to lock the dimension line (you can let go of Shift); the text then goes on a leader from the centre.");
     else if (!offerLock && was) prompt();
   }
   const on = centreDist() < CENTRE_PX;
   if (centreDist() > AWAY_PX && !on) armed = true;
-  if (!on || !armed || (lockAcross === null && (!shiftHeld || !offerLock))) {
+  if (!on || !armed || (lockAcross === null && !offerLock)) {
     if (!on) {
       clearTimeout(unlockTimer); unlockTimer = null;
       // the line's angle follows the pointer until the ring shows; then it's held, to lock at
@@ -447,11 +447,11 @@ function trackCentre(c, r, p) {
     unlockTimer = null;
     if (centreDist() >= CENTRE_PX) return;
     if (lockAcross === null) {
-      if (!shiftHeld || !offerLock) return;
+      if (!offerLock) return;
       lockAcross = lastAcross; armed = false;
       setStatus("Diameter: locked. The text goes on a leader from the centre (Shift: steps of 45°). To unlock, move away and rest on the centre again.");
     } else {
-      lockAcross = null; armed = false; offerLock = shiftHeld;
+      lockAcross = null; armed = false; offerLock = false;
       setStatus("Diameter: unlocked. Click where the label goes (Shift: steps of 45°; Shift and rest on the centre to lock).");
     }
     renderDims(); renderOverlay();
