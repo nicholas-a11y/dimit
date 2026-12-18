@@ -17,15 +17,16 @@ const inLightBurn = /QtWebEngine/.test(navigator.userAgent); // LightBurn's buil
 const SVGNS = "http://www.w3.org/2000/svg";
 const NAMES = { s: "Select", h: "Horizontal", v: "Vertical", a: "Aligned", g: "Angle", d: "Diameter", r: "Radius", l: "Note", o: "Overall size" };
 const LINEAR = ["Click the first point.", "Click the second point.", "Click where the dimension line goes."];
+const CHAIN = [LINEAR[0], LINEAR[1], "Click where the dimension line goes, or click another point in line (a Cross on the dashed line) to add it to the chain."];
 const PROMPTS = {
   s: ["Click a dimension to select it. Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it."],
-  h: LINEAR, v: LINEAR, a: LINEAR,
+  h: CHAIN, v: CHAIN, a: CHAIN,
   d: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
   r: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes (hold Shift for steps of 45°)."],
   o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added, along its edges if it's turned (hover a straight edge to measure along that one). Shift+click: the whole object or group."],
 };
-const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line.", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
+const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line, or click empty space for its angle from horizontal (where you click picks which angle).", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
 const ANGLE_POINTS = [ANGLE_LINES[0], "Click the vertex: the corner, or an arc's centre.", "Click the other end.", ANGLE_LINES[2]];
 const ANGLE_ARC = [ANGLE_LINES[0], "Click where the dimension goes: on the arc's side, the arc's angle; on the open side, the rest of the turn."];
 
@@ -476,8 +477,9 @@ function circleDim(type, c, r, p, rest = {}) {
 }
 const angleByPoints = () => mode === "g" && Array.isArray(picks[0]); // three points: end, vertex, end
 // The angle dimension the picks so far make, placed at `at`; null until they are enough.
-function angleDim(at) {
+function angleDim(at, horizontal = false) {
   const [a, b, c] = picks;
+  if (a?.line && !b && horizontal) return angleFromLevel(a, at);
   if (a?.arc) {
     // The lines to its ends split the view in two: on the arc's side, the arc's angle; on the open
     // side, the rest of the turn. Placed over the middle of that side, at the click's distance.
@@ -491,6 +493,20 @@ function angleDim(at) {
   const d = a?.line ? (b ? { type: "g", l1: a.line, l2: b.line, at } : null) : c ? { type: "g", l1: [b, a], l2: [b, c], at } : null;
   return d && at && opposite(d) ? { ...d, reflex: true } : d;
 }
+// One line's angle from horizontal: the vertex is the end nearer where the line was clicked, the
+// level reference runs from it towards `at` (drawn as an extension line), and `at` picks which of
+// the angles. null for a level line (0° or 180°: no angle).
+function angleFromLevel(a, at) {
+  const [e0, e1] = a.line, near = a.p ?? e0;
+  if (Math.abs(e1[1] - e0[1]) < 1e-9 * Math.max(1, Math.abs(e1[0] - e0[0]))) return null;
+  const d2 = (q) => (q[0] - near[0]) ** 2 + (q[1] - near[1]) ** 2;
+  const v = d2(e0) <= d2(e1) ? e0 : e1, other = v === e0 ? e1 : e0;
+  const sx = at && Math.abs(at[0] - v[0]) > 1e-9 ? Math.sign(at[0] - v[0]) : 1;
+  // as it reads back from the file: the reference on the far side of the vertex, so the extension
+  // line starts at the vertex itself
+  return { type: "g", l1: [v, other], l2: [[v[0] - sx, v[1]], v], at: at ?? [v[0] + sx, v[1]] };
+}
+const levelNext = () => mode === "g" && picks.length === 1 && !!picks[0].line && !hoverLine;
 // Is `at` across the vertex from both lines (each on one side of it)? There the angle is the
 // long way round: 270° outside a 90° corner.
 function opposite(d) {
@@ -545,9 +561,9 @@ function pending() {
   if (!hover) return null;
   if (mode === "o") { const it = sizeTarget(hover); return it ? newSizeDims(it, hover) : null; }
   const at = aim();
-  if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
+  if ("hva".includes(mode) && picks.length >= 2) return chainPoint() ? null : chainDims(at);
   if ("dr".includes(mode) && picks.length === 1) return circleDim(mode, picks[0].c, picks[0].r, at, swapNext ? { one: true } : {});
-  if (mode === "g") return angleDim(at);
+  if (mode === "g") return angleDim(at, levelNext());
   if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at: step45(picks[0], at), txt: "Text" };
   if (mode === "l" && !picks.length && altHeld) return { type: "l", at, txt: "Text" };
   return null;
@@ -581,6 +597,13 @@ function renderOverlay() {
   if ("hval".includes(mode)) {
     for (const p of picks) mark(p, "#e07b00", 3);
     if (picks.length === 1 && hover && mode !== "l") dash(picks[0], aim());
+    const next = chainPoint();
+    if (next) { // the point that would join the chain, from the nearest point in line with it
+      const u = chainDir(), along = (q) => q[0] * u[0] + q[1] * u[1];
+      const on = picks.filter((q) => inLine(q, next, u));
+      const from = on.reduce((a, b) => (Math.abs(along(b) - along(next)) < Math.abs(along(a) - along(next)) ? b : a));
+      dash(from, next); mark(next, "#e07b00", 5);
+    }
   }
   if (mode === "g") {
     const arc = (a) => {
@@ -1086,10 +1109,14 @@ function click(p) {
         if (along < 1e-6) return setStatus(`Those points are level, so the ${NAMES[mode].toLowerCase()} distance is 0. Pick another point, or use Aligned.`, true);
       }
       picks.push(p);
+    } else if (chainPoint()) {
+      picks.push(chainPoint());
+      setStatus(`${NAMES[mode]}: ${picks.length} points in the chain. Click another point in line, or where the dimension line goes. ${backHint()}`);
+      return;
     } else {
-      const d = { type: mode, p1: picks[0], p2: picks[1], at: p };
+      const add = chainDims(p);
       picks = [];
-      commit([...dims, d]);
+      commit([...dims, ...add]);
     }
   } else if ("dr".includes(mode)) {
     if (!picks.length) {
@@ -1109,10 +1136,17 @@ function click(p) {
         const s = Math.abs(hoverArc.sweep) * 180 / Math.PI;
         if (Math.abs(s - 180) < 0.001) return setStatus("That arc is a half circle (180°): its ends and centre are in line, so it has no angle to dimension.", true);
         picks.push({ arc: hoverArc });
-      } else picks.push(hoverLine ? { line: hoverLine } : p);
+      } else picks.push(hoverLine ? { line: hoverLine, p } : p);
     } else if (picks[0].line && picks.length === 1) {
       const line = drawing && nearestLine(drawing, p, tol());
-      if (!line) return setStatus("No straight line there. Click a straight edge.", true);
+      if (!line) { // empty space: the first line's angle from horizontal
+        const d = angleFromLevel(picks[0], p);
+        if (!d) return setStatus("That line is level, so its angle from horizontal is 0°. Click a second line instead.", true);
+        picks = [];
+        commit([...dims, d]);
+        prompt(); refreshSnap();
+        return;
+      }
       if (!crossing(picks[0].line, line)) return setStatus("Those lines are parallel, so they make no angle. Click another line.", true);
       picks.push({ line });
     } else if (angleByPoints() && picks.length < 3) {
@@ -1145,6 +1179,52 @@ function click(p) {
   prompt(); refreshSnap();
 }
 
+// A chain of Horizontal (or Vertical) dimensions: once two points are picked, a snap in line with
+// a picked one (on its level line, for Horizontal) is another point of the chain, not where the
+// dimension line goes. Null when the pointer isn't on such a point.
+// The direction a chain runs in: level, upright, or (Aligned) from the first point to the second.
+function chainDir() {
+  if (mode === "h") return [1, 0];
+  if (mode === "v") return [0, 1];
+  const dx = picks[1][0] - picks[0][0], dy = picks[1][1] - picks[0][1], l = Math.hypot(dx, dy);
+  return [dx / l, dy / l];
+}
+// Is q on the line through r along u?
+const inLine = (r, q, u) => Math.abs((q[0] - r[0]) * u[1] - (q[1] - r[1]) * u[0]) < 1e-6;
+function chainPoint() {
+  if (!"hva".includes(mode) || picks.length < 2 || !snap || drag) return null;
+  const q = snap.p, u = chainDir(), along = (r) => r[0] * u[0] + r[1] * u[1];
+  // Horizontal and Vertical: in line with any picked point; Aligned: on the line through them all
+  if (!(mode === "a" ? inLine(picks[0], q, u) : picks.some((r) => inLine(r, q, u)))) return null;
+  if (picks.some((r) => Math.abs(along(r) - along(q)) < 1e-6)) return null; // no length to a picked point
+  return q;
+}
+// The chain's dimensions, between neighbouring points (in order along it), all on one line at `at`.
+function chainDims(at) {
+  if (picks.length === 2) return [{ type: mode, p1: picks[0], p2: picks[1], at }];
+  const u = chainDir(), n = [-u[1], u[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+  const pts = [...picks].sort((a, b) => dot(a, u) - dot(b, u));
+  return pts.slice(1).map((b, k) => {
+    const a = pts[k], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (mode !== "a") return { type: mode, p1: a, p2: b, at: mode === "h" ? [m[0], at[1]] : [at[0], m[1]] };
+    const off = dot([at[0] - a[0], at[1] - a[1]], n); // the same line for every piece
+    return { type: mode, p1: a, p2: b, at: [m[0] + n[0] * off, m[1] + n[1] * off] };
+  });
+}
+// Horizontal and Vertical: the level (or upright) line through the first point is tracked, so
+// whatever crosses it snaps as Cross; dragging an end of one tracks the line through its other end.
+function levelTrack() {
+  const dir = (t) => (t === "h" ? [1, 0] : [0, 1]);
+  if (mode === "a" && picks.length >= 2 && !drag) return [{ p: picks[0], d: chainDir() }]; // the line through both
+  if ("hv".includes(mode) && picks.length && !drag) { // one line through each picked point (not repeated)
+    const i = mode === "h" ? 1 : 0, out = [];
+    for (const q of picks) if (!out.some((t) => Math.abs(t.p[i] - q[i]) < 1e-6)) out.push({ p: q, d: dir(mode) });
+    return out;
+  }
+  const d = drag && dims[drag.i];
+  if (d && "hv".includes(d.type) && drag.keys?.length === 1 && ["p1", "p2"].includes(drag.keys[0])) return [{ p: d[drag.keys[0] === "p1" ? "p2" : "p1"], d: dir(d.type) }];
+  return [];
+}
 function updateSnap(p) {
   const on = activeKinds();
   const first = mode === "g" && p && drawing && !picks.length && !drag;
@@ -1152,7 +1232,7 @@ function updateSnap(p) {
   hoverLine = mode === "g" && p && drawing && !corner && !drag && (first || (picks.length === 1 && picks[0].line)) ? nearestLine(drawing, p, tol()) : null;
   hoverArc = first && !corner && !hoverLine ? nearestArc(drawing, p, tol()) : null;
   const from = drag ? null : ("hva".includes(mode) && picks.length === 1) || (angleByPoints() && picks.length < 3) ? picks.at(-1) : null;
-  snap = drawing && p && picksPoint() && on.length ? findSnap(drawing, p, tol(), { on, from, tracks: trackList().flatMap((t) => t.lines) }) : null;
+  snap = drawing && p && picksPoint() && on.length ? findSnap(drawing, p, tol(), { on, from, tracks: [...trackList().flatMap((t) => t.lines), ...levelTrack()] }) : null;
   // Angle's vertex: on an arc, its centre (not its midpoint or a point on it), unless at a corner
   if (angleByPoints() && picks.length === 1 && !drag && on.includes("cen") && !CORNER.includes(snap?.kind)) {
     const arc = nearestArc(drawing, p, tol());
@@ -1248,6 +1328,7 @@ function tap(e, i) {
 // What Esc and a right-click would do now, for the end of the hint.
 function backHint() {
   if (trackList().length) return "Esc or right-click: forget the tracked points.";
+  if ("hva".includes(mode) && picks.length > 2) return "Esc or right-click: take back the last point of the chain.";
   if (picks.length) return "Esc or right-click: start this one again.";
   if (mode !== "s") return "Esc or right-click: back to Select.";
   if (sel >= 0) return "Esc or right-click: deselect.";
@@ -1255,6 +1336,7 @@ function backHint() {
 }
 function escapeStep(right = false) {
   if (trackList().length) { forgetTracks(); refreshSnap(); }
+  else if ("hva".includes(mode) && picks.length > 2) { picks.pop(); prompt(); refreshSnap(); }
   else if (picks.length) { picks = []; swapNext = false; resetAcross(); prompt(); refreshSnap(); }
   else if (mode !== "s") setMode("s");
   else if (sel >= 0 || !right || !lastTool) select(-1);
