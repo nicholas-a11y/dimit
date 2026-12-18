@@ -321,9 +321,11 @@ export function recognise(drawing, options = {}) {
     if (!tag) continue; // a Power Scale someone set: ordinary drawing
     if (tag.sheet) { result.items.add(g.index); continue; }
     // the tag keeps the gap to 0.1 mm; the page's own gap, if it rounds the same, is the exact one
-    if (gapCode(cur.gap) === gapCode(tag.gap)) tag.gap = cur.gap;
+    // kinds without extension lines carry no gap (it doesn't show): draw with the page's own
+    if (tag.gap === undefined) tag.gap = cur.gap, tag.noGap = true;
+    else if (gapCode(cur.gap) === gapCode(tag.gap)) tag.gap = cur.gap;
     const found = readOne(g, tag);
-    if (found) { result.dims.push(found.d); result.items.add(g.index); for (const [k, v] of Object.entries(found.S)) if (v !== undefined) result.style[k] ??= v; }
+    if (found) { result.dims.push(found.d); result.items.add(g.index); for (const [k, v] of Object.entries(found.S)) if (v !== undefined && !(k === "gap" && tag.noGap)) result.style[k] ??= v; }
     else result.failed++;
   }
   return result;

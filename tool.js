@@ -520,59 +520,64 @@ export const union = (a, b) => (!a ? b : !b ? a : [Math.min(a[0], b[0]), Math.mi
 // ---------- the tag: which group is a dimension, and what its drawing doesn't show ----------
 // Each dimension's group gets a Power Scale just under 100: 99 + N / 10000, N from 1 to 9999
 // (LightBurn keeps PowerScale to 6 significant digits, so four decimals here, and drops any
-// attribute it doesn't know). N says the kind (with Overall offset and Alt's one-arrow flag), the
-// units and the gap to the part; everything else is read back from the lines and the text.
+// attribute it doesn't know). N says only what the lines and text can't: the kind (with its
+// flags), the units and, for kinds with extension lines, the gap to the part. Everything else
+// (points, text and where it was moved) is read back from the drawing.
 // Under 1 % less power if the dimensions are ever on an output layer; nothing on a tool layer.
-const TAG_KINDS = ["h", "h+edge", "v", "v+edge", "a", "d", "d+one", "r", "r+one", "g", "l"];
+//   1-3132     kinds with extension lines: kind + 6 * (units + 2 * gap code)
+//   3133-3152  kinds without: 3133 + kind + 10 * units
+//   3153-9998  free, for kinds to come (one without the gap costs 2 codes, one with it 522)
+//   9999       the sheet (frame and title block)
+// h+edge: an Overall size width (follows Overall offset); one: arrows swapped; across: a diameter
+// with its text on a leader from the centre; l: a note with a leader, t: text only; box: boxed.
+const GAP_KINDS = ["h", "h+edge", "v", "v+edge", "a", "g"];
+const PLAIN_KINDS = ["d", "d+one", "r", "r+one", "d+across", "d+across+one", "l", "l+box", "t", "t+box"];
 const GAP_CODES = 261; // 0-20 mm in 0.1 mm steps, then to 50 mm in 0.5 mm steps
-// Notes boxed or without a leader came later: their codes follow the first range (1-5742), so
-// files sent earlier keep their meaning. l: a note with a leader, t: text only.
-const TAG_MORE = ["l+box", "t", "t+box"];
-const MORE_AT = TAG_KINDS.length * 2 * GAP_CODES;
-// Then a diameter across the circle with its text on a leader from the centre (across).
-const TAG_LATER = ["d+across", "d+across+one"];
-const LATER_AT = MORE_AT + TAG_MORE.length * 2 * GAP_CODES;
+const PLAIN_AT = GAP_KINDS.length * 2 * GAP_CODES; // 3132
 export const gapCode = (g) => g <= 20 ? Math.round(g * 10) : Math.min(260, 200 + Math.round((g - 20) * 2));
 const gapOf = (c) => c <= 200 ? c / 10 : 20 + (c - 200) / 2;
 /** The sheet's group (frame and title block) is tagged too, so it isn't read back as part of the drawing. */
 export const SHEET_TAG = 9999;
 
+const kindOf = (d) =>
+  d.type === "h" || d.type === "v" ? d.type + (d.edge !== undefined ? "+edge" : "")
+  : d.type === "d" ? "d" + (d.across !== undefined ? "+across" : "") + (d.one === true ? "+one" : "")
+  : d.type === "r" ? "r" + (d.one === true ? "+one" : "")
+  : d.type === "l" ? (d.p ? "l" : "t") + (d.box ? "+box" : "")
+  : d.type;
+
 /** The Power Scale that tags dimension d drawn with checked options o. */
 export function tagFor(o, d) {
-  const rest = (o.units === "in" ? 1 : 0) + 2 * gapCode(o.gap);
-  if (d.type === "d" && d.across !== undefined) {
-    return 99 + (LATER_AT + 1 + TAG_LATER.indexOf("d+across" + (d.one === true ? "+one" : "")) + TAG_LATER.length * rest) / 10000;
-  }
-  if (d.type === "l" && (d.box || !d.p)) { // the kinds added later, after the first range
-    return 99 + (MORE_AT + 1 + TAG_MORE.indexOf((d.p ? "l" : "t") + (d.box ? "+box" : "")) + TAG_MORE.length * rest) / 10000;
-  }
-  const kind = TAG_KINDS.indexOf(d.type + (d.edge !== undefined ? "+edge" : d.one === true ? "+one" : ""));
-  return 99 + (1 + kind + TAG_KINDS.length * rest) / 10000;
+  const kind = kindOf(d), units = o.units === "in" ? 1 : 0;
+  const g = GAP_KINDS.indexOf(kind);
+  const n = g >= 0 ? 1 + g + GAP_KINDS.length * (units + 2 * gapCode(o.gap)) : PLAIN_AT + 1 + PLAIN_KINDS.indexOf(kind) + PLAIN_KINDS.length * units;
+  return 99 + n / 10000;
 }
 
-/** A Power Scale read from a file -> { sheet: true }, { type, edge, one, units, gap (mm) } (a note
- * also box and text: boxed, text only; a diameter across: true), or null. */
+/** A Power Scale read from a file -> { sheet: true }, or { type, edge, one, across, box, text,
+ * units, gap (mm; only for kinds with extension lines) }, or null (not a tag, or a code this
+ * version doesn't know). */
 export function readTag(ps) {
   const v = Number(ps);
   if (!Number.isFinite(v) || v < 99.00005 || v > 99.99995) return null;
   const n = Math.round((v - 99) * 10000);
   if (Math.abs(99 + n / 10000 - v) > 2e-5) return null;
   if (n === SHEET_TAG) return { sheet: true };
-  const k = n - 1, kinds = TAG_KINDS.length;
-  if (k >= LATER_AT) { // a diameter across, text on a leader from the centre
-    const k3 = k - LATER_AT, later = TAG_LATER.length;
-    if (k3 >= later * 2 * GAP_CODES) return null; // a later version's code
-    const kind = TAG_LATER[k3 % later], rest = Math.floor(k3 / later);
-    return { type: "d", edge: false, one: kind.endsWith("+one"), across: true, units: rest % 2 ? "in" : "mm", gap: gapOf(Math.floor(rest / 2)) };
-  }
-  if (k >= MORE_AT) { // a boxed note, or text only
-    const k2 = k - MORE_AT, more = TAG_MORE.length;
-    const kind = TAG_MORE[k2 % more], rest = Math.floor(k2 / more);
-    return { type: "l", edge: false, one: false, box: kind.endsWith("+box"), text: kind[0] === "t", units: rest % 2 ? "in" : "mm", gap: gapOf(Math.floor(rest / 2)) };
-  }
-  const [type, flag] = TAG_KINDS[k % kinds].split("+");
-  const rest = Math.floor(k / kinds);
-  return { type, edge: flag === "edge", one: flag === "one", units: rest % 2 ? "in" : "mm", gap: gapOf(Math.floor(rest / 2)) };
+  const k = n - 1;
+  let kind, units, gap;
+  if (k < PLAIN_AT) {
+    kind = GAP_KINDS[k % GAP_KINDS.length];
+    const rest = Math.floor(k / GAP_KINDS.length);
+    units = rest % 2; gap = gapOf(Math.floor(rest / 2));
+  } else if (k < PLAIN_AT + 2 * PLAIN_KINDS.length) {
+    kind = PLAIN_KINDS[(k - PLAIN_AT) % PLAIN_KINDS.length];
+    units = Math.floor((k - PLAIN_AT) / PLAIN_KINDS.length);
+  } else return null;
+  const [base, ...flags] = kind.split("+");
+  return {
+    type: base === "t" ? "l" : base, edge: flags.includes("edge"), one: flags.includes("one"), across: flags.includes("across"),
+    box: flags.includes("box"), text: base === "t", units: units ? "in" : "mm", ...(gap !== undefined ? { gap } : {}),
+  };
 }
 
 /** Options checked and in mm, as the drawing code uses them. Throws on bad options. */
