@@ -402,55 +402,73 @@ function step45(c, p) {
 // unlocking needs the pointer to stay on it for a moment.
 let lockAcross = null; // the locked line's angle (0-180), or null
 let lastAcross = 0; // the line's angle where the label last was, outside the centre
+let lastDir = 0; // the same as a direction from the centre (radians), to hold while offering to lock
 let armed = false; // been well away from the centre since the last lock or unlock
 let unlockTimer = null; // the timer that unlocks, while the pointer rests on the centre
 let centreAt = null; // { c, p }: the circle's centre and the pointer, for the timer
+let offerLock = false; // Shift held and the pointer more than halfway in: resting on the centre locks
 const CENTRE_PX = 12, AWAY_PX = 30, UNLOCK_MS = 250;
 const to180 = (deg) => { const a = ((deg % 180) + 180) % 180; return a > 180 - 1e-9 ? 0 : Math.round(a * 1e6) / 1e6; };
 const centreDist = () => centreAt ? Math.hypot(centreAt.p[0] - centreAt.c[0], centreAt.p[1] - centreAt.c[1]) / pxToMm() : Infinity;
-// On the centre, or on the padlock drawn up and right of it (screen pixels from the centre, y up):
-// on a small circle the padlock is the easier target.
-const LOCK_BOX = [6, 6, 31, 32];
-function onTarget() {
-  if (!centreAt) return false;
-  const k = pxToMm(), dx = (centreAt.p[0] - centreAt.c[0]) / k, dy = (centreAt.p[1] - centreAt.c[1]) / k;
-  return Math.hypot(dx, dy) < CENTRE_PX || (dx >= LOCK_BOX[0] && dx <= LOCK_BOX[2] && dy >= LOCK_BOX[1] && dy <= LOCK_BOX[3]);
-}
 function resetAcross(d = null) {
   lockAcross = d?.type === "d" && d.across !== undefined ? d.across : null;
-  lastAcross = d ? (d.across ?? to180(Math.atan2(d.at[1] - d.c[1], d.at[0] - d.c[0]) * 180 / Math.PI)) : 0;
-  armed = false; centreAt = null;
+  lastDir = d ? Math.atan2(d.at[1] - d.c[1], d.at[0] - d.c[0]) : 0;
+  lastAcross = d ? (d.across ?? to180(lastDir * 180 / Math.PI)) : 0;
+  armed = false; centreAt = null; offerLock = false;
   clearTimeout(unlockTimer); unlockTimer = null;
 }
-// Follow the pointer p for a diameter about centre c: lock or unlock on reaching the centre.
-function trackCentre(c, p) {
+// Follow the pointer p (not the snap: the Centre snap would pull it in from further out) for a
+// diameter on circle (c, r). With Shift held and the pointer more than halfway in from the edge,
+// resting on the centre locks. Locked, resting there again unlocks, after the pointer has been
+// away. The status line says what resting there would do.
+function trackCentre(c, r, p) {
   if (!p) return;
-  centreAt = { c, p };
-  const on = onTarget();
+  centreAt = { c, p, r };
+  const dist = Math.hypot(p[0] - c[0], p[1] - c[1]);
+  if (lockAcross === null) {
+    const was = offerLock;
+    if (shiftHeld && dist < r / 2) offerLock = true;
+    else if (!shiftHeld || dist > Math.max(r, AWAY_PX * pxToMm())) offerLock = false;
+    if (offerLock && !was) setStatus("Diameter: rest on the centre to lock the dimension line; the text then goes on a leader from the centre.");
+    else if (!offerLock && was) prompt();
+  }
+  const on = centreDist() < CENTRE_PX;
   if (centreDist() > AWAY_PX && !on) armed = true;
-  if (!on) {
-    clearTimeout(unlockTimer); unlockTimer = null;
-    if (lockAcross === null) { const q = step45(c, p); lastAcross = to180(Math.atan2(q[1] - c[1], q[0] - c[0]) * 180 / Math.PI); }
+  if (!on || !armed || (lockAcross === null && (!shiftHeld || !offerLock))) {
+    if (!on) {
+      clearTimeout(unlockTimer); unlockTimer = null;
+      // the line's angle follows the pointer until the ring shows; then it's held, to lock at
+      if (lockAcross === null && !offerLock) { const q = step45(c, p); lastDir = Math.atan2(q[1] - c[1], q[0] - c[0]); lastAcross = to180(lastDir * 180 / Math.PI); }
+    }
     return;
   }
-  if (!armed) return;
-  if (lockAcross === null) {
-    if (!shiftHeld) return;
-    lockAcross = lastAcross; armed = false;
-    setStatus("Diameter: locked. The text goes on a leader from the centre (Shift: steps of 45°). Move away, then hover on the centre or the padlock to unlock.");
-  } else if (!unlockTimer) {
-    unlockTimer = setTimeout(() => {
-      unlockTimer = null;
-      if (lockAcross === null || !onTarget()) return;
-      lockAcross = null; armed = false;
-      setStatus("Diameter: unlocked. Click where the label goes (Shift: steps of 45°; Shift and hover on the centre or the padlock to lock).");
-      renderDims(); renderOverlay();
-    }, UNLOCK_MS);
-  }
+  if (unlockTimer) return;
+  unlockTimer = setTimeout(() => {
+    unlockTimer = null;
+    if (centreDist() >= CENTRE_PX) return;
+    if (lockAcross === null) {
+      if (!shiftHeld || !offerLock) return;
+      lockAcross = lastAcross; armed = false;
+      setStatus("Diameter: locked. The text goes on a leader from the centre (Shift: steps of 45°). To unlock, move away and rest on the centre again.");
+    } else {
+      lockAcross = null; armed = false; offerLock = shiftHeld;
+      setStatus("Diameter: unlocked. Click where the label goes (Shift: steps of 45°; Shift and rest on the centre to lock).");
+    }
+    renderDims(); renderOverlay();
+  }, UNLOCK_MS);
 }
-// The diameter or radius with its label towards p (Shift: in 45° steps), locked across if it is.
+// Where a diameter's or radius's label goes for pointer p: in 45° steps with Shift; while the ring
+// offers to lock, along the held angle (only the distance follows the pointer).
+function labelAt(type, c, p) {
+  if (type === "d" && offerLock && lockAcross === null) {
+    const dist = Math.hypot(p[0] - c[0], p[1] - c[1]);
+    return [c[0] + dist * Math.cos(lastDir), c[1] + dist * Math.sin(lastDir)];
+  }
+  return step45(c, p);
+}
+// The diameter or radius with its label towards p, locked across if it is.
 function circleDim(type, c, r, p, rest = {}) {
-  const d = { type, c, r, at: step45(c, p), ...rest };
+  const d = { type, c, r, at: labelAt(type, c, p), ...rest };
   delete d.across;
   if (type === "d" && lockAcross !== null) d.across = lockAcross;
   return d;
@@ -578,20 +596,12 @@ function renderOverlay() {
     const t = el("text", { x: snap.p[0] + 8 * k, y: -(snap.p[1] + 8 * k), transform: "scale(1,-1)", "font-size": 12 * k, fill: "#d00", "font-family": "system-ui, sans-serif" }, gOverlay);
     t.textContent = SNAP_LABELS[snap.kind];
   }
-  // a diameter's centre, with Shift held or once locked: a padlock, open or closed, where the
-  // leader locks and unlocks, and what hovering there would do now
+  // a diameter's centre, with Shift held past halfway, or once locked: where to rest to lock or
+  // unlock (the status line says which)
   const dd = mode === "d" && picks.length === 1 ? picks[0] : drag && dims[drag.i]?.type === "d" && drag.keys.includes("at") ? dims[drag.i] : null;
-  if (dd && hover && (lockAcross !== null || (shiftHeld && Math.hypot(hover[0] - dd.c[0], hover[1] - dd.c[1]) < Math.max(dd.r, 40 * k)))) {
+  if (dd && hover && (lockAcross !== null || offerLock)) {
     const locked = lockAcross !== null, colour = locked ? "#1a6be0" : "#d00";
-    const word = locked ? (unlockTimer ? "Unlocking…" : armed ? "Hover here to unlock" : "Locked") : armed ? "Hover here to lock" : "Unlocked";
-    el("circle", { cx: dd.c[0], cy: dd.c[1], r: CENTRE_PX * k, fill: locked ? "rgba(26,107,224,.12)" : "none", stroke: colour, "stroke-width": 1, "stroke-dasharray": "3 2", "vector-effect": "non-scaling-stroke" }, gOverlay);
-    // the padlock, drawn in screen pixels (y down) above and right of the centre
-    const lock = el("g", { transform: `translate(${dd.c[0] + 18 * k} ${dd.c[1] + 18 * k}) scale(${1.5 * k} ${-1.5 * k})`, fill: "none", stroke: colour, "stroke-width": 1.6, "stroke-linecap": "round" }, gOverlay);
-    el("rect", { x: -6, y: -2, width: 12, height: 9, rx: 1.5, fill: locked ? colour : "#fff" }, lock);
-    el("path", { d: locked ? "M-3.5 -2V-5a3.5 3.5 0 0 1 7 0V-2" : "M-3.5 -2V-5a3.5 3.5 0 0 1 7 0V-4" }, lock);
-    if (!locked) el("circle", { cx: 0, cy: 2.5, r: 1.2, fill: colour, stroke: "none" }, lock);
-    const t = el("text", { x: dd.c[0] + 30 * k, y: -(dd.c[1] + 13 * k), transform: "scale(1,-1)", "font-size": 13 * k, fill: colour, "font-family": "system-ui, sans-serif", "font-weight": 600, stroke: "#fff", "stroke-width": 3 * k, "paint-order": "stroke", "stroke-linejoin": "round" }, gOverlay);
-    t.textContent = word;
+    el("circle", { cx: dd.c[0], cy: dd.c[1], r: CENTRE_PX * k, fill: locked ? "rgba(26,107,224,.15)" : "none", stroke: colour, "stroke-width": 1, "stroke-dasharray": "3 2", "vector-effect": "non-scaling-stroke" }, gOverlay);
   }
   if ("dr".includes(mode) && hover && drawing) {
     const c = picks[0] ?? nearestCircle(drawing, hover, tol());
@@ -1009,7 +1019,7 @@ function click(p) {
       if (!c) return setStatus("No circle there. Click on (or inside) a round hole or circle, or on an arc.", true);
       picks.push(c); resetAcross();
     } else {
-      if (lockAcross !== null && onTarget()) return setStatus("Move off the centre and the padlock to place the text.", true);
+      if (lockAcross !== null && centreDist() < CENTRE_PX) return setStatus("Move off the centre to place the text.", true);
       const d = circleDim(mode, picks[0].c, picks[0].r, p, swapNext ? { one: true } : {}); // a tap of Alt: arrows swapped
       swapNext = false; resetAcross();
       picks = [];
@@ -1113,8 +1123,8 @@ svg.addEventListener("pointermove", (e) => {
     const was = dims[drag.i];
     // Shift: a diameter or radius turns about its centre, a note's leader about its other end
     const to = drag.snap ? aim() : hover, one = drag.keys.length === 1 ? drag.keys[0] : null;
-    if (was.type === "d" && drag.keys.includes("at")) trackCentre(was.c, to);
-    const p = "dr".includes(was.type) && drag.keys.includes("at") ? step45(was.c, to)
+    if (was.type === "d" && drag.keys.includes("at")) trackCentre(was.c, was.r, hover);
+    const p = "dr".includes(was.type) && drag.keys.includes("at") ? labelAt(was.type, was.c, to)
       : was.type === "l" && was.p && one === "at" ? step45(was.p, to)
       : was.type === "l" && one === "p" ? step45(was.at, to) : to;
     try {
@@ -1142,7 +1152,7 @@ svg.addEventListener("pointermove", (e) => {
     return;
   }
   updateSnap(hover);
-  if (mode === "d" && picks.length === 1) trackCentre(picks[0].c, aim());
+  if (mode === "d" && picks.length === 1) trackCentre(picks[0].c, picks[0].r, hover);
   renderDims(); renderOverlay();
 });
 // Double-clicks are found here, not with "dblclick": every click redraws the dimensions, so the
@@ -1182,7 +1192,10 @@ for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => 
   if (e.key === "Shift" && shiftHeld !== (type === "keydown")) {
     shiftHeld = type === "keydown";
     if (mode === "o") refreshSnap();
-    else if ("drl".includes(mode) && picks.length === 1) { renderDims(); renderOverlay(); } // the 45° steps show at once
+    else if ("drl".includes(mode) && picks.length === 1) { // the 45° steps (and the centre ring) show at once
+      if (mode === "d") trackCentre(picks[0].c, picks[0].r, hover);
+      renderDims(); renderOverlay();
+    }
   }
   // Alt pressed and let go with nothing in between, within half a second: a tap (held, it suspends the snaps)
   if (e.key !== "Alt") altTap = null;
