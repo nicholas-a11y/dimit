@@ -19,7 +19,7 @@
 //   "cen"   centres of circles, arcs, rects, polygons and ellipses
 //   "quad"  quadrant points (0, 90, 180, 270 degrees) of circles, arcs and ellipses
 // circles: { c, r } for circles (an Ellipse with equal radii, a closed all-Bezier path whose
-// points all lie on one circle, or 16+ equal straight lines with their corners on one). arcs: { c, r, a0, sweep } for Bezier segments that are circular arcs.
+// points all lie on one circle, or 16+ straight lines with their corners on one). arcs: { c, r, a0, sweep } for Bezier segments that are circular arcs.
 // The snaps that depend on the pointer (near, int, perp, tan) are found by findSnap().
 // Paths: VertList, PrimList (incl. LineClosed/LineOpen), and lists shared by VertID/PrimID.
 
@@ -87,19 +87,41 @@ function boxOf(points) {
 }
 
 // A circle drawn as a closed path of Beziers: every vertex and every curve midpoint lies on one circle.
+// The centre of the circle through points (least squares: x² + y² + Dx + Ey + F = 0), or null.
+function circleFit(pts) {
+  const n = pts.length, mx = pts.reduce((t, p) => t + p[0], 0) / n, my = pts.reduce((t, p) => t + p[1], 0) / n;
+  let suu = 0, svv = 0, suv = 0, suuu = 0, svvv = 0, suvv = 0, svuu = 0;
+  for (const [x, y] of pts) {
+    const u = x - mx, v = y - my;
+    suu += u * u; svv += v * v; suv += u * v; suuu += u * u * u; svvv += v * v * v; suvv += u * v * v; svuu += v * u * u;
+  }
+  const det = suu * svv - suv * suv;
+  if (Math.abs(det) < 1e-18) return null;
+  const bu = (suuu + suvv) / 2, bv = (svvv + svuu) / 2;
+  return [mx + (bu * svv - bv * suv) / det, my + (bv * suu - bu * suv) / det];
+}
 function circleFromPiece(piece) {
   if (piece.length < 2) return null;
   // a circle written as many short straight lines (as DXF and SVG exports often do): 16 or more,
-  // about the same length, every corner on the circle; fewer is a polygon the user drew
+  // going once round in steps of 30° or less, every corner on the circle (the spacing may be
+  // uneven); fewer is a polygon the user drew
   if (piece.every((s) => !s.c0)) {
     if (piece.length < 16) return null;
-    const ls = piece.map((s) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]));
-    if (Math.min(...ls) < 0.9 * Math.max(...ls)) return null;
-    const pts = piece.map((s) => s.a);
-    const c = [pts.reduce((t, p) => t + p[0], 0) / pts.length, pts.reduce((t, p) => t + p[1], 0) / pts.length];
+    const pts = piece.map((s) => s.a), c = circleFit(pts);
+    if (!c) return null;
+    // an export puts its points on the circle or just inside it, never outside: the radius is the
+    // farthest one's
     const ds = pts.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1]));
-    const r = ds.reduce((t, d) => t + d, 0) / ds.length;
-    return r > 0 && ds.every((d) => Math.abs(d - r) < Math.max(0.005 * r, 0.001)) ? { c, r } : null;
+    const r = Math.max(...ds);
+    if (!(r > 0) || !ds.every((d) => r - d < Math.max(0.005 * r, 0.001))) return null;
+    const steps = pts.map((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      let t = Math.atan2(q[1] - c[1], q[0] - c[0]) - Math.atan2(p[1] - c[1], p[0] - c[0]);
+      return t > Math.PI ? t - 2 * Math.PI : t < -Math.PI ? t + 2 * Math.PI : t;
+    });
+    const sign = Math.sign(steps[0]), total = steps.reduce((t, x) => t + x, 0);
+    if (!sign || !steps.every((t) => Math.sign(t) === sign && Math.abs(t) <= Math.PI / 6 + 1e-9) || Math.abs(Math.abs(total) - 2 * Math.PI) > 1e-6) return null;
+    return { c, r };
   }
   if (!piece.every((s) => s.c0)) return null;
   const pts = piece.flatMap((s) => [s.a, bez(s, 0.5)]);
