@@ -522,10 +522,16 @@ function sizeDims(it) {
   return out;
 }
 
+// Already on the page: the same kind of dimension between the same two points (either way round),
+// wherever its line was moved to. Size leaves these out, so clicking an outline again adds nothing.
+const near2 = (a, b) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
+const alreadyThere = (d) => dims.some((e) => e.type === d.type && e.p1 && ((near2(e.p1, d.p1) && near2(e.p2, d.p2)) || (near2(e.p1, d.p2) && near2(e.p2, d.p1))));
+const newSizeDims = (it) => sizeDims(it).filter((d) => !alreadyThere(d));
+
 /** The dimension (or, for Size, dimensions) the next click would add, to show faded. */
 function pending() {
   if (!hover) return null;
-  if (mode === "o") { const it = sizeTarget(hover); return it ? sizeDims(it) : null; }
+  if (mode === "o") { const it = sizeTarget(hover); return it ? newSizeDims(it) : null; }
   const at = aim();
   if ("hva".includes(mode) && picks.length === 2) return { type: mode, p1: picks[0], p2: picks[1], at };
   if ("dr".includes(mode) && picks.length === 1) return circleDim(mode, picks[0].c, picks[0].r, at, swapNext ? { one: true } : {});
@@ -1061,8 +1067,9 @@ function click(p) {
   } else if (mode === "o") {
     const it = sizeTarget(p);
     if (!it) return setStatus("No part there. Click on a shape's outline.", true);
-    const add = sizeDims(it);
-    if (!add.length) return setStatus("That part is a single point, so it has no size.", true);
+    const all = sizeDims(it), add = all.filter((d) => !alreadyThere(d));
+    if (!all.length) return setStatus("That part is a single point, so it has no size.", true);
+    if (!add.length) return setStatus(`That outline already has its ${all.length > 1 ? "width and height" : all[0].type === "h" ? "width" : "height"}. Click another outline. ${backHint()}`, true);
     commit([...dims, ...add]);
   }
   prompt(); refreshSnap();
