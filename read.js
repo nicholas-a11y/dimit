@@ -18,8 +18,8 @@
 //   "mid"   midpoints of lines and of arcs
 //   "cen"   centres of circles, arcs, rects, polygons and ellipses
 //   "quad"  quadrant points (0, 90, 180, 270 degrees) of circles, arcs and ellipses
-// circles: { c, r } for circles (an Ellipse with equal radii, or a closed all-Bezier path whose
-// points all lie on one circle). arcs: { c, r, a0, sweep } for Bezier segments that are circular arcs.
+// circles: { c, r } for circles (an Ellipse with equal radii, a closed all-Bezier path whose
+// points all lie on one circle, or 16+ equal straight lines with their corners on one). arcs: { c, r, a0, sweep } for Bezier segments that are circular arcs.
 // The snaps that depend on the pointer (near, int, perp, tan) are found by findSnap().
 // Paths: VertList, PrimList (incl. LineClosed/LineOpen), and lists shared by VertID/PrimID.
 
@@ -88,7 +88,20 @@ function boxOf(points) {
 
 // A circle drawn as a closed path of Beziers: every vertex and every curve midpoint lies on one circle.
 function circleFromPiece(piece) {
-  if (piece.length < 2 || !piece.every((s) => s.c0)) return null;
+  if (piece.length < 2) return null;
+  // a circle written as many short straight lines (as DXF and SVG exports often do): 16 or more,
+  // about the same length, every corner on the circle; fewer is a polygon the user drew
+  if (piece.every((s) => !s.c0)) {
+    if (piece.length < 16) return null;
+    const ls = piece.map((s) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]));
+    if (Math.min(...ls) < 0.9 * Math.max(...ls)) return null;
+    const pts = piece.map((s) => s.a);
+    const c = [pts.reduce((t, p) => t + p[0], 0) / pts.length, pts.reduce((t, p) => t + p[1], 0) / pts.length];
+    const ds = pts.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1]));
+    const r = ds.reduce((t, d) => t + d, 0) / ds.length;
+    return r > 0 && ds.every((d) => Math.abs(d - r) < Math.max(0.005 * r, 0.001)) ? { c, r } : null;
+  }
+  if (!piece.every((s) => s.c0)) return null;
   const pts = piece.flatMap((s) => [s.a, bez(s, 0.5)]);
   const c = [pts.reduce((t, p) => t + p[0], 0) / pts.length, pts.reduce((t, p) => t + p[1], 0) / pts.length];
   const ds = pts.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1]));
