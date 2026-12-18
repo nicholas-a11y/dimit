@@ -115,6 +115,7 @@ const snapOn = (() => {
 let shiftHeld = false; // Size: Shift picks the whole object, not one outline
 const sizeTarget = (p) => (drawing && p ? (shiftHeld ? nearestItem : nearestOutline)(drawing, p, tol()) : null);
 let altHeld = false; // Alt suspends the snaps while held (as in Rhino)
+let lastTool = null; // the last dimension tool used: a right-click in an idle Select takes it up again
 let swapNext = false; // a tap of Alt: the diameter or radius being placed has its arrows swapped
 let altTap = null; // when Alt went down, while nothing else has happened since (a tap, not a hold)
 const snapsActive = () => !snapOn.disable !== altHeld;
@@ -639,7 +640,7 @@ function placeToolbar() {
 function select(i) {
   sel = i;
   renderDims(); renderOverlay();
-  if (i >= 0) setStatus(`Selected: ${NAMES[dims[i].type]}. Drag a handle to move it; double-click or Enter to change its text; Delete removes it.${"dr".includes(dims[i].type) ? ` Tap ${KEYS.alt} to swap the arrows.` : ""}`);
+  if (i >= 0) setStatus(`Selected: ${NAMES[dims[i].type]}. Drag a handle to move it; double-click or Enter to change its text; Delete removes it.${"dr".includes(dims[i].type) ? ` Tap ${KEYS.alt} to swap the arrows.` : ""} ${backHint()}`);
   else prompt();
 }
 function removeSelected() {
@@ -957,7 +958,7 @@ function prompt() {
     let out = null; try { out = arrowOutside(read(), { r: picks[0].r, one: swapNext }); } catch { /* a bad style field */ }
     if (out !== null) text += ` Arrows: ${out ? "one pointing in from outside" : "on the circle"} (tap ${KEYS.alt} for ${out ? "arrows on the circle" : "one from outside"}).`;
   }
-  setStatus(`${NAMES[mode]}: ${text}${mode === "s" ? "" : " Esc: back to Select."}`);
+  setStatus(`${NAMES[mode]}: ${text} ${backHint()}`.trimEnd());
 }
 
 // A tap of Alt swaps a diameter's or radius's arrows: the one being placed, dragged or selected.
@@ -987,6 +988,7 @@ function swapArrows() {
 function setMode(m) {
   if (editing) closeEditor(true);
   mode = m; picks = []; hot = -1; swapNext = false; resetAcross(); forgetTracks();
+  if (m !== "s") lastTool = m;
   if (m !== "s") sel = -1;
   for (const b of document.querySelectorAll("button.mode")) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
   svg.style.cursor = m === "s" ? "default" : "crosshair";
@@ -1107,7 +1109,7 @@ function gripAt(p) {
 let down = null;
 svg.addEventListener("pointerdown", (e) => {
   if (editing) return;
-  down = { x: e.clientX, y: e.clientY, view: { ...view }, panning: e.button !== 0, button: e.button };
+  down = { x: e.clientX, y: e.clientY, view: { ...view }, panning: e.button === 1, button: e.button }; // right: a pan once it moves
   svg.setPointerCapture(e.pointerId);
   if (e.button === 1) e.preventDefault();
   if (e.button === 0 && mode === "s") {
@@ -1163,6 +1165,24 @@ function tap(e, i) {
   lastTap = dbl ? null : { t: now, x: e.clientX, y: e.clientY, i };
   if (dbl && i >= 0) { sel = i; openEditor(i); } else select(i);
 }
+// One step back, as Esc (or a right-click) does: tracked points, then the picks, then the tool
+// (back to Select), then the selection. A right-click past that, in Select with nothing
+// selected, takes up the last tool again (as Rhino repeats the last command).
+// What Esc and a right-click would do now, for the end of the hint.
+function backHint() {
+  if (trackList().length) return "Esc or right-click: forget the tracked points.";
+  if (picks.length) return "Esc or right-click: start this one again.";
+  if (mode !== "s") return "Esc or right-click: back to Select.";
+  if (sel >= 0) return "Esc or right-click: deselect.";
+  return lastTool ? `Right-click: ${NAMES[lastTool]} again.` : "";
+}
+function escapeStep(right = false) {
+  if (trackList().length) { forgetTracks(); refreshSnap(); }
+  else if (picks.length) { picks = []; swapNext = false; resetAcross(); prompt(); refreshSnap(); }
+  else if (mode !== "s") setMode("s");
+  else if (sel >= 0 || !right || !lastTool) select(-1);
+  else setMode(lastTool);
+}
 svg.addEventListener("pointerup", (e) => {
   if (drag) {
     const d = drag; drag = null; snap = null; resetAcross();
@@ -1174,6 +1194,8 @@ svg.addEventListener("pointerup", (e) => {
     if (mode === "s") tap(e, dimAt(e));
     else click(toWorld(e));
   }
+  // a right-click without dragging: one step back, as Esc (a right-drag pans)
+  if (down && !down.panning && down.button === 2 && !editing) escapeStep(true);
   down = null;
 });
 svg.addEventListener("pointerleave", () => { if (drag) return; hover = null; snap = null; hoverLine = null; hoverArc = null; if (hot >= 0) hot = -1; renderDims(); renderOverlay(); });
@@ -1215,12 +1237,8 @@ window.addEventListener("blur", () => { altTap = null; shiftHeld = false; if (al
 document.addEventListener("keydown", (e) => {
   if (e.target.closest?.("input, select, textarea") || $("help").open) return;
   const key = e.key.toLowerCase();
-  if (e.key === "Escape") {
-    if (trackList().length) { forgetTracks(); refreshSnap(); }
-    else if (picks.length) { picks = []; swapNext = false; resetAcross(); prompt(); refreshSnap(); }
-    else if (mode !== "s") setMode("s");
-    else select(-1);
-  } else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  if (e.key === "Escape") escapeStep();
+  else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if ((e.ctrlKey || e.metaKey) && key === "y") { e.preventDefault(); redo(); }
   else if ((e.key === "Delete" || e.key === "Backspace") && mode === "s" && sel >= 0) { e.preventDefault(); removeSelected(); }
   else if (e.key === "Enter" && mode === "s" && sel >= 0) { e.preventDefault(); openEditor(sel); }
