@@ -5,6 +5,7 @@
 import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, label, shareJoints, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
 import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, mainDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
+import { lightBurnSvgToProject, isLightBurnSvg } from "./svg.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { samplePartFile } from "./sample-part.js";
 import { makePdf, printSheet } from "./print.js";
@@ -14,6 +15,16 @@ import { renderSteps, STEP_CSS, KEYS } from "./help.js";
 const $ = (id) => document.getElementById(id);
 const form = $("options"), svg = $("canvas"), statusEl = $("status"), wrap = $("canvasWrap");
 const inLightBurn = /QtWebEngine/.test(navigator.userAgent); // LightBurn's built-in browser
+// LightBurn 2.3 names itself in the user agent ("… Safari/537.36 LightBurn/2.3.00 <suffix>"); 2.2 and
+// MillMage don't. 2.3 has a per-tool setting, Keep the file's coordinates, that imports as if Shift
+// were held. The page can't see that setting, so the user confirms it once (kept in localStorage).
+const lbVersion = (() => {
+  const m = /\bLightBurn\/(\d+)\.(\d+)\.(\d+)(\S*)/.exec(navigator.userAgent);
+  return m ? { major: +m[1], minor: +m[2], text: `${m[1]}.${m[2]}.${m[3]}${m[4]}` } : null;
+})();
+const lb23 = inLightBurn && !!lbVersion && (lbVersion.major > 2 || (lbVersion.major === 2 && lbVersion.minor >= 3));
+const KEEP_KEY = "dimit.keepCoords";
+let keepCoords = lb23 && (() => { try { return localStorage.getItem(KEEP_KEY) === "1"; } catch { return false; } })();
 const SVGNS = "http://www.w3.org/2000/svg";
 const NAMES = { s: "Select", h: "Horizontal", v: "Vertical", a: "Aligned", g: "Angle", d: "Diameter", r: "Radius", l: "Note", o: "Overall size" };
 const LINEAR = ["Click the first point.", "Click the second point.", "Click where the dimension line goes."];
@@ -1433,7 +1444,7 @@ document.addEventListener("pointerdown", () => { altTap = null; }, true);
 document.addEventListener("wheel", () => { altTap = null; }, true);
 window.addEventListener("blur", () => { altTap = null; shiftHeld = false; if (altHeld) { altHeld = false; refreshSnap(); } });
 document.addEventListener("keydown", (e) => {
-  if (e.target.closest?.("input, select, textarea") || $("help").open) return;
+  if (e.target.closest?.("input, select, textarea") || $("help").open || $("keepDlg").open) return;
   const key = e.key.toLowerCase();
   if (e.key === "Escape") escapeStep();
   else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
@@ -1491,7 +1502,7 @@ function showPages(d) {
 const pageNote = (d) => d.pages.length < 2 ? "" :
   ` Page "${d.pages[d.page].name}": in ${appName()}, show this page before you send.`;
 
-function load(text, name, page) {
+function load(text, name, page, svg = null) {
   let d;
   try { d = readDrawing(text, page); } catch (err) { setStatus(`${name}: ${err.message}`, true); return; }
   const other = page === undefined && !d.items.length && d.pages.find((p) => p.shapes);
@@ -1516,7 +1527,7 @@ function load(text, name, page) {
     if (dims.length) restyled = adoptStyle(fromTool.style);
     fileDims = { keys: new Set(shareJoints(dims).map(dimKey)), style: styleKey() };
   }
-  loaded = { text, name };
+  loaded = { text, name, svg };
   drawing = d; picks = []; sel = -1; hot = -1; drag = null;
   form.elements.mirror.value = d.mirror; // sent mirrored back, if the project is
   document.title = `${name}: Dimension it`;
@@ -1539,13 +1550,24 @@ function load(text, name, page) {
   // coordinates no longer match, and dimensions would land mirrored. The page can't see the device.
   const corner = { x: "front right", y: "back left", xy: "back right" }[d.mirror];
   const mirrorNote = corner ? ` This project was saved for ${d.device || "a device"} with its origin at the ${corner}. If ${appName()} has a device with another origin selected now, it turned the drawing round when it opened it: save it in ${appName()} first, then open it here again.` : "";
-  setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}.${back || " Choose a dimension type above."}${pageNote(d)}${tbNote}${mirrorNote}`, notes.length > 0 || !!corner);
+  // From Send Design to Web Tool: the shapes only, as SVG. Earlier dimensions, groups and the project's notes aren't in it.
+  const lay = Number(form.elements.layer.value);
+  const svgNote = svg ? ` From ${appName()}'s Send Design (SVG): shapes only.${svg.skippedOnLayer ? ` Left out ${n(svg.skippedOnLayer, "shape")} on ${lay === 30 ? "T1" : "T2"}, the dimension layer (earlier dimensions can't be edited from an SVG).` : ""}${svg.unknownColour ? ` ${n(svg.unknownColour, "shape")} in a colour that isn't a layer's put on C00.` : ""}${svg.notRead ? ` ${n(svg.notRead, "shape")} not read.` : ""} To change dimensions sent earlier, open the saved project here instead.` : "";
+  setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}.${svgNote || back || " Choose a dimension type above."}${pageNote(d)}${tbNote}${mirrorNote}`, notes.length > 0 || !!corner);
 }
-$("page").addEventListener("change", (e) => { if (loaded) load(loaded.text, loaded.name, Number(e.target.value)); e.target.blur(); });
+$("page").addEventListener("change", (e) => { if (loaded) load(loaded.text, loaded.name, Number(e.target.value), loaded.svg); e.target.blur(); });
 async function loadFile(f) {
   if (!f) return;
+  if (/\.svg$/i.test(f.name) || f.type === "image/svg+xml") return loadSvg(await f.text(), f.name);
   if (!/\.(lbrn2|mage)$/i.test(f.name)) return setStatus(`${f.name}: please use a LightBurn (.lbrn2) or MillMage (.mage) project. Save it there first.`, true);
   load(await f.text(), f.name);
+}
+// LightBurn 2.3's Send Design to Web Tool drops design.svg on the page.
+function loadSvg(text, name) {
+  if (!isLightBurnSvg(text)) return setStatus(`${name}: this SVG isn't from ${appName()}'s Send Design to Web Tool. Open the .lbrn2 or .mage project instead.`, true);
+  const lay = Number(form.elements.layer.value);
+  const svg = lightBurnSvgToProject(text, { skipLayer: lay >= 30 ? lay : -1 }); // tool layers only: never the part's
+  load(svg.lbrn2, name, undefined, svg);
 }
 $("openBtn").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", (e) => { loadFile(e.target.files[0]); e.target.value = ""; });
@@ -1572,18 +1594,48 @@ const appName = () => (loaded && drawing?.app) || "LightBurn";
 function showAppName() {
   const app = appName();
   for (const e of document.querySelectorAll(".appName")) e.textContent = app;
-  if (inLightBurn) $("sendLabel").textContent = `Send to ${app}`;
-  else {
+  if (inLightBurn) {
+    $("sendLabel").textContent = `Send to ${app}`;
+    $("sendHint").textContent = keepCoords ? "Click to send" : "Hold Shift ⇧ and click";
+    $("send").title = keepCoords
+      ? `Send the dimensions. ${app} keeps their position (Keep the file's coordinates is ticked for this tool). Shift+click works too.`
+      : "Hold Shift while you click Send, and keep holding it for a moment: the dimensions then land exactly on your drawing instead of in the middle of the bed.";
+  } else {
     $("sendLabel").textContent = "Download .lbrn2";
     $("sendHint").textContent = `Import it in ${app} with Shift ⇧`;
     $("send").title = `Import the file in ${app} with Shift held, so the dimensions keep their position.`;
   }
 }
 showAppName();
+function setKeepCoords(on) {
+  keepCoords = on;
+  try { localStorage.setItem(KEEP_KEY, on ? "1" : "0"); } catch {}
+  $("keepCoords").checked = on;
+  showAppName();
+}
+if (lb23) {
+  $("keepRow").hidden = false;
+  $("keepCoords").checked = keepCoords;
+  $("keepVersion").textContent = `LightBurn ${lbVersion.text}`;
+  $("keepCoords").addEventListener("change", (e) => setKeepCoords(e.target.checked));
+}
+let keepFirstSend = false; // the first send after confirming says what to do if it landed centred
+$("keepLater").addEventListener("click", () => {
+  $("keepDlg").close();
+  setStatus("Hold Shift while you click Send (and keep holding it for a moment), so the dimensions land on your drawing.");
+});
+$("keepDone").addEventListener("click", () => { $("keepDlg").close(); setKeepCoords(true); keepFirstSend = true; send(); });
 $("send").addEventListener("click", (e) => {
-  // A real click without Shift would centre the dimensions on the bed: refuse it. Clicks from a
-  // script (isTrusted false, e.g. automated tests) aren't checked.
-  if (inLightBurn && e.isTrusted && !e.shiftKey) return setStatus("Hold Shift while you click Send (and keep holding it for a moment), so the dimensions land on your drawing.", true);
+  // A real click without Shift would centre the dimensions on the bed: refuse it, unless the user
+  // has said LightBurn 2.3 keeps this tool's coordinates. Clicks from a script (isTrusted false,
+  // e.g. automated tests) aren't checked.
+  if (inLightBurn && e.isTrusted && !e.shiftKey && !keepCoords) {
+    if (lb23) return $("keepDlg").showModal();
+    return setStatus("Hold Shift while you click Send (and keep holding it for a moment), so the dimensions land on your drawing.", true);
+  }
+  send(e.shiftKey);
+});
+function send(shift = false) {
   try {
     // Dimensions read from the file are already in LightBurn: send only new and changed ones.
     // The list comes from the form's dims field (the page keeps it in step with its own list).
@@ -1601,9 +1653,11 @@ $("send").addEventListener("click", (e) => {
     }
     handOff(FILE_NAME, makeFile({ ...opts, dims: JSON.stringify(send) }));
     if (fileDims.keys.size) fileDims = { keys: new Set(listed.map(dimKey)), style: styleKey() };
-    setStatus((inLightBurn ? `Sent ${send.length} dimension${s1(send.length)} to ${appName()}.` : `Downloaded. Import it in ${appName()} with Shift held.`) + old, !!old);
+    const firstKeep = keepFirstSend && !shift ? ` If they landed in the middle of the view instead, Keep the file's coordinates isn't ticked for this tool: tick it in Manage Web Tools > Advanced, or turn off "Send without Shift" in Help.` : "";
+    keepFirstSend = false;
+    setStatus((inLightBurn ? `Sent ${send.length} dimension${s1(send.length)} to ${appName()}.` : `Downloaded. Import it in ${appName()} with Shift held.`) + old + firstKeep, !!old);
   } catch (err) { setStatus(String(err.message ?? err), true); }
-});
+}
 
 // ---------- PDF ----------
 // The sheet: part, dimensions and (if on) the title block, at the largest standard scale that fits.

@@ -143,12 +143,20 @@
   dialog#help h2 { margin: 0; font-size: 20px; }
   dialog#help a { color: #1a6be0; font-size: 13px; }
   dialog#help .panelHead { margin-bottom: 14px; }
+  dialog#keepDlg { width: min(520px, 94vw); border: 0; border-radius: 14px; padding: 18px 22px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.25); background: #fafafa; color: #1f2933; }
+  dialog#keepDlg::backdrop { background: rgba(31,41,51,.45); }
+  dialog#keepDlg h2 { margin: 0; font-size: 18px; }
+  dialog#keepDlg ol { margin: 10px 0 0; padding-left: 22px; line-height: 1.5; }
+  dialog#keepDlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  dialog#keepDlg .btns .go { background: #1a6be0; border-color: #1a6be0; color: #fff; font-weight: 600; }
+  #keepRow { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 13px; }
+  #keepRow[hidden] { display: none; }
 </style>
 
 <header>
   <div class="bar">
     <button id="openBtn" class="tool" data-icon="open" type="button" title="Open a saved LightBurn (.lbrn2) or MillMage (.mage) project"><span class="lb">Open</span></button>
-    <input id="file" type="file" accept=".lbrn2,.mage" hidden>
+    <input id="file" type="file" accept=".lbrn2,.mage,.svg" hidden>
     <label id="pageWrap" class="tool page" data-icon="page" hidden title="This project has pages: choose the one to dimension"><select id="page" aria-label="Page"></select></label>
     <span class="grow"></span>
     <button id="sheetBtn" class="tool toggle" data-icon="sheet" type="button" aria-pressed="false" aria-controls="sheetPanel" aria-expanded="false" title="Title block: a frame and title block, at a scale, for the PDF (and LightBurn, if you choose)"><span class="lb">Title block</span></button>
@@ -265,8 +273,20 @@
   <div class="steps" id="helpSteps"></div>
   <p class="hint" style="margin-top: 14px">Private: your files never leave your computer. Everything happens in this page, and nothing is uploaded.</p>
   <p class="hint" style="margin-top: 8px">The dimensions use your drawing's coordinates. If you move the part after saving, save again and reopen it here.</p>
+  <label id="keepRow" hidden title="Only once you have ticked Keep the file's coordinates for this tool in LightBurn (Web Tools > Manage Web Tools > Advanced). Without it, dimensions sent without Shift land in the middle of the view."><input type="checkbox" id="keepCoords"> Send without Shift: <span class="appName">LightBurn</span> keeps the file's coordinates for this tool</label>
   <p style="margin: 8px 0 0"><a href="./#demo" id="demoLink">Click here to load a demo project.</a></p>
   <p class="hint" style="margin: 6px 0 0">Advanced: every option in detail is in the <a href="https://github.com/nicholas-a11y/dimit#readme" target="_blank" rel="noopener">guide on GitHub ↗</a>.</p>
+</dialog>
+<dialog id="keepDlg" aria-labelledby="keepTitle">
+  <div class="panelHead"><span data-icon="send"></span><h2 id="keepTitle">Send without holding Shift</h2></div>
+  <p class="hint" style="margin-top: 10px; font-size: 13.5px; color: #1f2933">Without Shift, <span class="appName">LightBurn</span> puts what you send in the middle of the view, not on your drawing. <span id="keepVersion">LightBurn 2.3</span> can keep the dimensions in place instead. Set it once:</p>
+  <ol>
+    <li>In <span class="appName">LightBurn</span>, open <b>Web Tools &gt; Manage Web Tools</b>.</li>
+    <li>Select this tool, open <b>Advanced</b> and tick <b>Keep the file's coordinates</b>.</li>
+    <li>Click <b>OK</b>.</li>
+  </ol>
+  <p class="hint" style="margin-top: 10px">Until then, hold Shift while you click Send. You can change this later in Help.</p>
+  <div class="btns"><button id="keepLater" type="button">Not now</button><button id="keepDone" class="go" type="button">I've ticked it: send</button></div>
 </dialog>
 <div id="dockHint" hidden></div>
 <script type="module" src="app.js"></script>

@@ -9,7 +9,7 @@ export const KEYS = isMac ? { undo: "⌘Z", redo: "⇧⌘Z", alt: "Option ⌥" }
 
 export const STEPS = [
   { title: "Open your project", icons: ["open"],
-    text: "Save your project in LightBurn. Drop the file here, or click Open." },
+    text: "Save your project in LightBurn. Drop the file here, or click Open. In LightBurn 2.3 you can instead press Send Design to Web Tool in this window: quicker, but shapes only (dimensions sent earlier can't be changed from it)." },
   { title: "Pick a tool", icons: ["h", "v", "a", "g", "d", "r", "l", "o"],
     text: "Horizontal, vertical, aligned, angle, diameter, radius, note or overall size." },
   { title: "Click points", icons: [["end", 1], ["mid", 1], ["cen", 1]],
@@ -23,7 +23,7 @@ export const STEPS = [
   { title: "Title block", icons: ["sheet"],
     text: "Adds a frame and a title block, at a scale. Fill it in on the panel that opens." },
   { title: "Send", icons: ["send", "pdf"],
-    text: "Hold Shift and click Send to put the dimensions on your drawing. Send only adds: after changing a dimension, delete its old copy in LightBurn. PDF saves the drawing to print, in colour or black only: the ▾ beside it switches (and saves), and so does the Title block panel." },
+    text: "Hold Shift and click Send to put the dimensions on your drawing (in LightBurn 2.3, tick Keep the file's coordinates for this tool in Manage Web Tools > Advanced, and Shift isn't needed). Send only adds: after changing a dimension, delete its old copy in LightBurn. PDF saves the drawing to print, in colour or black only: the ▾ beside it switches (and saves), and so does the Title block panel." },
 ];
 
 /** Fills `box` with one card per step. */
