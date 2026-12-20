@@ -37,7 +37,7 @@ const PROMPTS = {
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes (hold Shift for steps of 45°)."],
   o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added, along its edges if it's turned (hover a straight edge to measure along that one). Shift+click: the whole object or group."],
 };
-const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line, or click empty space for its angle from horizontal (where you click picks which angle).", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
+const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line, or click empty space for its angle from horizontal or vertical: the corner is the end you move towards; move out sideways for horizontal, up or down for vertical (where you click picks which angle).", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
 const ANGLE_POINTS = [ANGLE_LINES[0], "Click the vertex: the corner, or an arc's centre.", "Click the other end.", ANGLE_LINES[2]];
 const ANGLE_ARC = [ANGLE_LINES[0], "Click where the dimension goes: on the arc's side, the arc's angle; on the open side, the rest of the turn."];
 
@@ -507,18 +507,33 @@ function angleDim(at, horizontal = false) {
   const d = a?.line ? (b ? { type: "g", l1: a.line, l2: b.line, at } : null) : c ? { type: "g", l1: [b, a], l2: [b, c], at } : null;
   return d && at && opposite(d) ? { ...d, reflex: true } : d;
 }
-// One line's angle from horizontal: the vertex is the end nearer where the line was clicked, the
-// level reference runs from it towards `at` (drawn as an extension line), and `at` picks which of
-// the angles. null for a level line (0° or 180°: no angle).
+// One line's angle from horizontal or vertical. The vertex is the end of the line nearer the
+// pointer (where the line was clicked, without one); the reference is the axis nearer the direction
+// from the vertex to the pointer (sideways: horizontal; up or down: vertical), never the one the
+// line runs along; `at` picks which of the angles. Each choice changes only once the pointer is
+// clearly past the halfway mark (axisHold), so it doesn't flicker there. null for no line length.
+let axisHold = null; // { line, v, axis }: the last choice for this line
 function angleFromLevel(a, at) {
-  const [e0, e1] = a.line, near = a.p ?? e0;
-  if (Math.abs(e1[1] - e0[1]) < 1e-9 * Math.max(1, Math.abs(e1[0] - e0[0]))) return null;
-  const d2 = (q) => (q[0] - near[0]) ** 2 + (q[1] - near[1]) ** 2;
-  const v = d2(e0) <= d2(e1) ? e0 : e1, other = v === e0 ? e1 : e0;
-  const sx = at && Math.abs(at[0] - v[0]) > 1e-9 ? Math.sign(at[0] - v[0]) : 1;
+  const [e0, e1] = a.line, len = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]);
+  if (!(len > 1e-9)) return null;
+  const held = axisHold?.line === a.line ? axisHold : null;
+  const near = at ?? a.p ?? e0, d = (q) => Math.hypot(q[0] - near[0], q[1] - near[1]);
+  let v = d(e0) <= d(e1) ? e0 : e1;
+  if (held && v !== held.v && Math.abs(d(e0) - d(e1)) < 0.05 * len) v = held.v; // near halfway: keep the corner
+  const other = v === e0 ? e1 : e0;
+  const lx = Math.abs(other[0] - v[0]), ly = Math.abs(other[1] - v[1]);
+  // the direction to the pointer, in degrees from horizontal (0-90)
+  const dx = at ? at[0] - v[0] : 0, dy = at ? at[1] - v[1] : 0;
+  const deg = at && Math.hypot(dx, dy) > 1e-9 ? Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI : null;
+  let axis = deg === null ? held?.axis ?? "h" : held?.axis === "v" ? (deg < 35 ? "h" : "v") : held?.axis === "h" ? (deg > 55 ? "v" : "h") : deg > 45 ? "v" : "h";
+  if (axis === "h" && ly < 1e-9 * Math.max(1, lx)) axis = "v"; // a level line: from vertical
+  if (axis === "v" && lx < 1e-9 * Math.max(1, ly)) axis = "h"; // an upright one: from horizontal
+  axisHold = { line: a.line, v, axis };
+  const sg = (x) => (Math.abs(x) > 1e-9 ? Math.sign(x) : 1);
+  const s = axis === "h" ? [sg(dx), 0] : [0, sg(dy)];
   // as it reads back from the file: the reference on the far side of the vertex, so the extension
   // line starts at the vertex itself
-  return { type: "g", l1: [v, other], l2: [[v[0] - sx, v[1]], v], at: at ?? [v[0] + sx, v[1]] };
+  return { type: "g", l1: [v, other], l2: [[v[0] - s[0], v[1] - s[1]], v], at: at ?? [v[0] + s[0], v[1] + s[1]] };
 }
 const levelNext = () => mode === "g" && picks.length === 1 && !!picks[0].line && !hoverLine;
 // Is `at` across the vertex from both lines (each on one side of it)? There the angle is the
@@ -1184,9 +1199,10 @@ function click(p) {
       } else picks.push(hoverLine ? { line: hoverLine, p } : p);
     } else if (picks[0].line && picks.length === 1) {
       const line = drawing && nearestLine(drawing, p, tol());
-      if (!line) { // empty space: the first line's angle from horizontal
+      if (!line) { // empty space: the first line's angle from horizontal or vertical
         const d = angleFromLevel(picks[0], p);
-        if (!d) return setStatus("That line is level, so its angle from horizontal is 0°. Click a second line instead.", true);
+        if (!d) return setStatus("That line has no length. Click another line.", true);
+        axisHold = null;
         picks = [];
         commit([...dims, d]);
         prompt(); refreshSnap();

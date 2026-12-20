@@ -355,7 +355,7 @@ const line = (o, a, b) => polyline({ layer: o.layer, points: [a, b] });
 // An arc as cubic Beziers, at most 90° each.
 const arc = (o, c, R, a0, sweep) => pathFrom(o.layer, arcD(c, R, a0, sweep));
 function arcD(c, R, a0, sweep) {
-  const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-6)), step = sweep / n; // a hair over a quarter is still one
+  const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-4)), step = sweep / n; // a hair over a quarter (up to 0.009°: LightBurn's rounding) is still one
   const k = (4 / 3) * Math.tan(step / 4) * R;
   let d = `M${polar(c, R, a0).join(" ")}`;
   for (let i = 0; i < n; i++) {
@@ -462,7 +462,7 @@ function angular(o, d) {
     const ta = dot(sub(l[0], c), s), tb = dot(sub(l[1], c), s);
     const tmin = Math.min(ta, tb), tmax = Math.max(ta, tb);
     if (R > tmax + o.gap + 1e-6) {
-      const from = tmax > 0 ? tmax + o.gap : 0;
+      const from = tmax > 1e-6 ? tmax + o.gap : 0; // a line that ends at the vertex: from the vertex itself
       shapes.push(line(o, add(c, mulv(s, from)), add(c, mulv(s, R + o.extend))));
     } else if (R < tmin - o.gap - 1e-6) {
       shapes.push(line(o, add(c, mulv(s, tmin - o.gap)), add(c, mulv(s, Math.max(R - o.extend, 0)))));

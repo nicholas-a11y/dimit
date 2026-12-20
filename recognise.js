@@ -218,15 +218,16 @@ function angularCandidates(tag, pre, tips, S) {
   // [line, overshoot] readings (an extension line that ends on the arc can point either way).
   const lineFor = (s) => {
     for (const { pts: [a, b] } of exts) {
-      if (Math.abs(cross(unit(sub(b, a)), s)) > 1e-4 || Math.abs(cross(sub(a, c), s)) > TOL) continue;
+      if (Math.abs(cross(unit(sub(b, a)), s)) > 1e-3 || Math.abs(cross(sub(a, c), s)) > TOL) continue; // the centre comes from a Bezier: a little off
       const ta = dot(sub(a, c), s), tb = dot(sub(b, c), s), lo = Math.min(ta, tb), hi = Math.max(ta, tb);
-      const ways = [];
-      if (hi >= R - 1e-6) { // outwards, from the line's end (or the vertex) past the arc
-        ways.push([lo < 1e-6 ? [sub(c, s), c] : [c, add(c, mulv(s, lo - tag.gap))], hi - R]);
+      // (LightBurn saves in single precision: about 1e-5 mm here, so "at the vertex" allows 1e-4)
+      const ways = [], E = 1e-4;
+      if (hi >= R - E) { // outwards, from the line's end (or the vertex) past the arc
+        ways.push([lo < E ? [sub(c, s), c] : [c, add(c, mulv(s, lo - tag.gap))], hi - R]);
       }
-      if (lo <= R + 1e-6) { // inwards, from the line's start back to the arc (or the vertex)
+      if (lo <= R + E) { // inwards, from the line's start back to the arc (or the vertex)
         const tmin = hi + tag.gap;
-        ways.push([[add(c, mulv(s, tmin)), add(c, mulv(s, tmin + 1))], lo > 1e-6 ? R - lo : undefined]);
+        ways.push([[add(c, mulv(s, tmin)), add(c, mulv(s, tmin + 1))], lo > E ? R - lo : undefined]);
       }
       return ways;
     }
