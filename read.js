@@ -436,7 +436,7 @@ export function readDrawing(text, page) {
   });
 
   const box = boxOf(items.flatMap((i) => [[i.box[0], i.box[1]], [i.box[2], i.box[3]]]));
-  return { app, items, box, skipped, mirror, pages, page: pageIndex, info: projectInfo(root), tagged };
+  return { app, items, box, skipped, mirror, device: root.attrs?.DeviceName ?? "", pages, page: pageIndex, info: projectInfo(root), tagged };
 }
 
 // A shape's layer number: CutIndex in LightBurn, LayerIndex in MillMage.

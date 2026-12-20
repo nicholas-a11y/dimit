@@ -136,7 +136,7 @@ Pushing to `main` deploys automatically with Cloudflare Workers Builds (deploy c
 
 ## Device origin
 
-A project saved for a laser whose origin isn't at the front left (back left, front right or back right) is shown mirrored in LightBurn, with its text upright. The page shows it the same way, and sends the dimensions so they land as you placed them, their text the right way up and on the right side of each line.
+A project saved for a laser whose origin isn't at the front left (back left, front right or back right) is shown mirrored in LightBurn, with its text upright. The page shows it the same way, and sends the dimensions so they land as you placed them, their text the right way up and on the right side of each line. LightBurn turns a project round when it opens it with a device whose origin is in another corner than the one it was saved for, so the file no longer matches what it shows: save the project in LightBurn first, then open it here. The page says so when it opens a project saved for such a device (it can't see which device LightBurn has selected).
 
 ## MillMage
 

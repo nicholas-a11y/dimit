@@ -1534,7 +1534,12 @@ function load(text, name, page) {
   if (sk.length) notes.push(`not shown: ${sk.join(", ")}`);
   const found = [d.info.notes && "notes", defaultMaterialLayer(d.info) && "material"].filter(Boolean);
   const tbNote = found.length && tb.on ? ` Title block: ${found.join(" and ")} taken from the project.` : "";
-  setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}.${back || " Choose a dimension type above."}${pageNote(d)}${tbNote}`, notes.length > 0);
+  // A project saved for a device with its origin on the right or at the back, opened in LightBurn
+  // with a device that has another origin, is turned round there to look the same: this file's
+  // coordinates no longer match, and dimensions would land mirrored. The page can't see the device.
+  const corner = { x: "front right", y: "back left", xy: "back right" }[d.mirror];
+  const mirrorNote = corner ? ` This project was saved for ${d.device || "a device"} with its origin at the ${corner}. If ${appName()} has a device with another origin selected now, it turned the drawing round when it opened it: save it in ${appName()} first, then open it here again.` : "";
+  setStatus(`Loaded ${name}: ${d.items.length} shapes${notes.length ? "; " + notes.join("; ") : ""}.${back || " Choose a dimension type above."}${pageNote(d)}${tbNote}${mirrorNote}`, notes.length > 0 || !!corner);
 }
 $("page").addEventListener("change", (e) => { if (loaded) load(loaded.text, loaded.name, Number(e.target.value)); e.target.blur(); });
 async function loadFile(f) {
