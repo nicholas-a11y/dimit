@@ -1,4 +1,4 @@
-# Dimension it: a LightBurn web tool
+# Dimit: a LightBurn web tool
 
 Adds CAD-style dimensions to a LightBurn drawing. Open a saved project, click the points to measure, then send the dimensions back to LightBurn. If you hold **Shift** while sending (or, in LightBurn 2.3, once you've ticked the tool's **Keep the file's coordinates** setting), they land exactly on the part, on their own layer.
 

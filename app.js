@@ -32,7 +32,7 @@ const CHAIN = [LINEAR[0], LINEAR[1], "Click where the dimension line goes, or cl
 const PROMPTS = {
   s: ["Click a dimension to select it. Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it."],
   h: CHAIN, v: CHAIN, a: CHAIN,
-  d: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
+  d: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°; with Shift, come back to the centre to lock the line across the circle)."],
   r: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes (hold Shift for steps of 45°)."],
   o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added, along its edges if it's turned (hover a straight edge to measure along that one). Shift+click: the whole object or group."],
@@ -1614,7 +1614,7 @@ function load(text, name, page, svg = null) {
   loaded = { text, name, svg };
   drawing = d; picks = []; sel = -1; hot = -1; drag = null;
   form.elements.mirror.value = d.mirror; // sent mirrored back, if the project is
-  document.title = `${name}: Dimension it`;
+  document.title = `${name}: Dimit`;
   $("empty").hidden = true;
   showPages(d);
   showAppName();
@@ -1856,7 +1856,7 @@ function openExample() {
   picks = []; sel = -1; hot = -1; drag = null;
   drawing = readDrawing(samplePartFile());
   form.elements.mirror.value = drawing.mirror;
-  document.title = "Demo: Dimension it";
+  document.title = "Demo: Dimit";
   $("empty").hidden = true;
   showPages(drawing); showAppName();
   tbFromProject(drawing, "Example part.lbrn2");

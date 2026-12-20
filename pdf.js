@@ -110,7 +110,7 @@ export class PdfPage {
       `<< /Type /XObject /Subtype /Image /Width ${im.wpx} /Height ${im.hpx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`,
       im.bytes, "\nendstream"]));
     const infoId = 6 + this.images.length;
-    obj(infoId, `<< /Producer (Dimension it)${title ? ` /Title ${pdfString(title)}` : ""} >>`);
+    obj(infoId, `<< /Producer (Dimit)${title ? ` /Title ${pdfString(title)}` : ""} >>`);
     const xref = length, count = infoId + 1;
     put(`xref\n0 ${count}\n0000000000 65535 f \n` + offsets.slice(1).map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join(""));
     put(`trailer\n<< /Size ${count} /Root 1 0 R /Info ${infoId} 0 R >>\nstartxref\n${xref}\n%%EOF\n`);

@@ -7,23 +7,27 @@ import { icon } from "./icons.js";
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 export const KEYS = isMac ? { undo: "⌘Z", redo: "⇧⌘Z", alt: "Option ⌥" } : { undo: "Ctrl+Z", redo: "Ctrl+Y", alt: "Alt" };
 
+// Each card: two or three short sentences. The status line at the bottom of the page says what each
+// click does as you go, and the README on GitHub has every detail.
 export const STEPS = [
   { title: "Open your project", icons: ["open"],
-    text: "Save your project in LightBurn. Drop the file here, or click Open. In LightBurn 2.3 you can instead press Send Design to Web Tool in this window: quicker, but shapes only (dimensions sent earlier can't be changed from it)." },
+    text: "Save your project in LightBurn, then drop the file here or click Open. In LightBurn 2.3 you can also press Send Design to Web Tool." },
   { title: "Pick a tool", icons: ["h", "v", "a", "g", "d", "r", "l", "o"],
     text: "Horizontal, vertical, aligned, angle, diameter, radius, note or overall size." },
   { title: "Click points", icons: [["end", 1], ["mid", 1], ["cen", 1]],
-    text: "Points snap to the drawing where the red mark shows." },
+    text: "Clicks snap to the drawing where the red mark shows. Click a straight side to take both its ends at once." },
+  { title: "Follow the hints", icons: ["help"],
+    text: "The line at the bottom of the page tells you what to click next. It also says what Alt, Shift and Esc do at that moment." },
   { title: "Place it", icons: ["a"],
-    text: "Click two points, or a straight side (to its corners, past any rounding; tap Alt for the flat only), then where the dimension goes (click more points on the dashed line first for a chain). For a circle, click it, then the label; tap Alt to swap the arrows (one from outside, or on the circle); hold Shift for steps of 45° (a note's leader too). For a diameter, Shift and back to the centre locks the line; the text then goes on a leader from the centre. For an angle from horizontal or vertical, click a line, then empty space: move towards an end, then sideways (horizontal) or up or down (vertical). For a note, hold Alt for text alone; tick Box for a box round it. For overall size, tap Alt to measure square to the page, even a turned part." },
+    text: "Click where the dimension goes. The faded preview shows it before you click." },
   { title: "Change it", icons: ["s", "undo"],
-    text: `Select a dimension to drag it. Double-click to edit its text, and turn it (Horizontal, Perp.) or put it Inline; the style row sets these for all. Delete removes it, ${KEYS.undo} undoes. Esc or a right-click steps back; in Select, a right-click takes up the last tool again.` },
+    text: `Select a dimension to drag it, or double-click it to edit its text. Delete removes it, ${KEYS.undo} undoes.` },
   { title: "Style", icons: ["layer", "font", "textSize", "arrow"],
     text: "The third row sets the layer, text, decimals and arrows." },
   { title: "Title block", icons: ["sheet"],
     text: "Adds a frame and a title block, at a scale. Fill it in on the panel that opens." },
   { title: "Send", icons: ["send", "pdf"],
-    text: "Hold Shift and click Send to put the dimensions on your drawing (in LightBurn 2.3, tick Keep the file's coordinates for this tool in Manage Web Tools > Advanced, and Shift isn't needed). Send only adds: after changing a dimension, delete its old copy in LightBurn. PDF saves the drawing to print, in colour or black only: the ▾ beside it switches (and saves), and so does the Title block panel." },
+    text: "Send puts the dimensions in LightBurn: the button says how. Send only adds, so after changing a dimension, delete its old copy there. PDF saves the drawing to print." },
 ];
 
 /** Fills `box` with one card per step. */
