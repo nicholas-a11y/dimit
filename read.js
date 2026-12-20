@@ -561,7 +561,7 @@ export function trackLines(drawing, p) {
  * The nearest point snap within tol wins (end, mid, cen, int, perp, tan, quad, knot). If there is
  * none, hovering on a circle or arc's outline snaps to its centre (cen); failing that, near.
  */
-export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null, tracks = [] } = {}) {
+export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null, tracks = [], extreme = null } = {}) {
   on = new Set(on);
   let best = null, bestD = tol * (1 + 1e-9);
   // the first offer wins a tie (a corner that is also an arc's quadrant is reported as "end")
@@ -603,6 +603,12 @@ export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null, tracks
       const a = [t.p[0] + (s0 - 2 * tol) * t.d[0], t.p[1] + (s0 - 2 * tol) * t.d[1]], b = [t.p[0] + (s0 + 2 * tol) * t.d[0], t.p[1] + (s0 + 2 * tol) * t.d[1]];
       for (const s of segs) { const f = fineOf(s); for (let i = 0; i + 1 < f.length; i++) { const x = segIntersect(a, b, f[i], f[i + 1]); if (x && fresh(x)) at(x, [t]); } }
     }
+  }
+  // extreme (0: x, 1: y), with Quad on: a curve's leftmost and rightmost points (or lowest and
+  // highest) where it turns back inside a segment, as Horizontal (Vertical) measures to them
+  if (extreme !== null && on.has("quad")) for (const s of segs) {
+    if (!s.c0) continue;
+    for (const t of roots((t) => bezD(s, t)[extreme])) if (t > 1e-4 && t < 1 - 1e-4) offer(bez(s, t), "ext");
   }
   if (from && (on.has("perp") || on.has("tan"))) for (const s of segs) {
     if (!s.c0) {
@@ -772,6 +778,80 @@ export function nearestOutline(drawing, p, tol) {
   if (best) return best;
   const around = drawing.items.flatMap((it) => outlines(it)).filter((o) => o.closed && insideOutline(p, o));
   return around.sort((a, b) => area(a.box) - area(b.box))[0] ?? nearestItem(drawing, p, tol);
+}
+
+// ---------- a straight side and where it would end without its fillets ----------
+
+const SIDE_JOIN = 1e-4; // end points this close are joined (as outlines() joins them)
+const TANGENT = 0.02;   // sin of the angle within which a curve carries straight on from a side (~1.1°)
+const unit = (v) => { const l = Math.hypot(v[0], v[1]); return l > 0 ? [v[0] / l, v[1] / l] : null; };
+
+/**
+ * One end of a side: walking on from end E (the side runs from F to E), past a run of curves that
+ * starts tangent to the side (a fillet, a rounded corner, a slot's end), to the next straight side.
+ * - kind "sharp": the virtual sharp, where the side and that next side, extended, meet;
+ * - kind "extreme": no straight side to meet (parallel, as on a slot, or none): the farthest point
+ *   of the run along the side, put on the side's line;
+ * - kind "end": E itself (a plain corner, a curve that isn't tangent, a branch).
+ * `via`: the points the virtual lines start from (E, and the next side's near end), to show them.
+ */
+function sideEnd(segs, side, E, F) {
+  const u = unit([E[0] - F[0], E[1] - F[1]]), plain = { p: E, kind: "end", via: [] };
+  if (!u) return plain;
+  const at = (q, p) => Math.abs(q[0] - p[0]) < SIDE_JOIN && Math.abs(q[1] - p[1]) < SIDE_JOIN;
+  // a segment turned to start at p
+  const from = (q, p) => (at(q.a, p) ? q : { a: q.b, b: q.a, ...(q.c0 ? { c0: q.c1, c1: q.c0 } : {}) });
+  const run = [];
+  let cur = side, p = E, next = null;
+  for (let i = 0; i < 256; i++) {
+    const ns = segs.filter((q) => q !== cur && (at(q.a, p) || at(q.b, p)));
+    if (ns.length !== 1) break; // the outline ends, or branches: nothing certain to follow
+    if (ns[0] === side) break;  // round the whole outline back to the side
+    const q = from(ns[0], p);
+    if (!q.c0) { if (run.length) next = q; break; }
+    if (!run.length) { // the curve must carry straight on from the side
+      const t = unit([q.c0[0] - q.a[0], q.c0[1] - q.a[1]]) ?? unit([q.c1[0] - q.a[0], q.c1[1] - q.a[1]]);
+      if (!t || t[0] * u[0] + t[1] * u[1] < 0 || Math.abs(t[0] * u[1] - t[1] * u[0]) > TANGENT) return plain;
+    }
+    run.push(q); cur = ns[0]; p = q.b;
+  }
+  if (!run.length) return plain;
+  const pts = run.flatMap((q) => flatten(q, 16));
+  const reach = Math.max(...pts.map((q) => Math.hypot(q[0] - E[0], q[1] - E[1])));
+  if (next) {
+    // E + t u = next.a + v w, w pointing from the next side back past its near end
+    const w = unit([next.a[0] - next.b[0], next.a[1] - next.b[1]]);
+    const den = w && u[0] * w[1] - u[1] * w[0];
+    if (w && Math.abs(den) > 1e-6) {
+      const dx = next.a[0] - E[0], dy = next.a[1] - E[1];
+      const t = (dx * w[1] - dy * w[0]) / den, v = (dx * u[1] - dy * u[0]) / den;
+      if (t > -1e-9 && v > -1e-9 && t <= 20 * reach) return { p: [E[0] + t * u[0], E[1] + t * u[1]], kind: "sharp", via: [E, next.a] };
+    }
+  }
+  const t = Math.max(...pts.map((q) => (q[0] - E[0]) * u[0] + (q[1] - E[1]) * u[1]));
+  return t > 1e-9 ? { p: [E[0] + t * u[0], E[1] + t * u[1]], kind: "extreme", via: [E] } : plain;
+}
+
+/**
+ * The straight side nearest p (within tol; not a text's outline), as
+ * { line: [a, b], ends: [pa, pb], kinds, via }: `ends` are where the side ends counting its
+ * fillets (virtual sharps; see sideEnd), `line` its own ends (tangent point to tangent point).
+ */
+export function sideAt(drawing, p, tol) {
+  let best = null, bestD = tol;
+  for (const it of drawing.items) {
+    if (p[0] < it.box[0] - tol || p[0] > it.box[2] + tol || p[1] < it.box[1] - tol || p[1] > it.box[3] + tol) continue;
+    for (const s of it.segs) {
+      if (s.c0 || s.text || dist2(s.a, s.b) < 1e-12) continue;
+      const d = distToSegment(p, s.a, s.b);
+      if (d <= bestD) { bestD = d; best = { it, s }; }
+    }
+  }
+  if (!best) return null;
+  const { it, s } = best;
+  const segs = outlines(it).find((o) => o.segs.includes(s))?.segs ?? it.segs;
+  const ea = sideEnd(segs, s, s.a, s.b), eb = sideEnd(segs, s, s.b, s.a);
+  return { line: [s.a, s.b], ends: [ea.p, eb.p], kinds: [ea.kind, eb.kind], via: [ea.via, eb.via] };
 }
 
 // ---------- turned outlines: the direction most of their straight edges run in ----------

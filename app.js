@@ -3,7 +3,7 @@
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
 import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, label, shareJoints, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
-import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, mainDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
+import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, sideAt, mainDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { lightBurnSvgToProject, isLightBurnSvg } from "./svg.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
@@ -27,7 +27,7 @@ const KEEP_KEY = "dimit.keepCoords";
 let keepCoords = lb23 && (() => { try { return localStorage.getItem(KEEP_KEY) === "1"; } catch { return false; } })();
 const SVGNS = "http://www.w3.org/2000/svg";
 const NAMES = { s: "Select", h: "Horizontal", v: "Vertical", a: "Aligned", g: "Angle", d: "Diameter", r: "Radius", l: "Note", o: "Overall size" };
-const LINEAR = ["Click the first point.", "Click the second point.", "Click where the dimension line goes."];
+const LINEAR = ["Click a straight side (to its corners, past any rounding), or the first point.", "Click the second point.", "Click where the dimension line goes."];
 const CHAIN = [LINEAR[0], LINEAR[1], "Click where the dimension line goes, or click another point in line (a Cross on the dashed line) to add it to the chain."];
 const PROMPTS = {
   s: ["Click a dimension to select it. Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it."],
@@ -107,7 +107,7 @@ form.addEventListener("input", (e) => {
 // ---------- object snaps (like Rhino's Osnap bar) ----------
 // Page settings, not file settings: kept in localStorage, outside the form.
 
-const SNAP_LABELS = { end: "End", near: "Near", mid: "Mid", cen: "Centre", int: "Cross", perp: "Perp.", tan: "Tangent", quad: "Quad", knot: "Node" };
+const SNAP_LABELS = { end: "End", near: "Near", mid: "Mid", cen: "Centre", int: "Cross", perp: "Perp.", tan: "Tangent", quad: "Quad", knot: "Node", ext: "Extreme" }; // ext: found with Quad
 const SNAP_TIPS = {
   end: "Ends of open lines and curves, and corners",
   near: "Any point on a line or curve (only when no other snap is close)",
@@ -116,7 +116,7 @@ const SNAP_TIPS = {
   int: "Where two lines or curves cross, or would cross if extended: rest on each end for a moment first",
   perp: "Second point: perpendicular from the first point to a line or curve",
   tan: "Second point: tangent from the first point to a circle or curve",
-  quad: "Quadrant points (0°, 90°, 180°, 270°) of circles, arcs and ellipses",
+  quad: "Quadrant points (0°, 90°, 180°, 270°) of circles, arcs and ellipses. In Horizontal and Vertical, also the leftmost and rightmost (lowest and highest) point of any curve",
   knot: "Smooth nodes between two curve segments",
 };
 const SNAP_KEY = "dimit-snaps";
@@ -271,6 +271,8 @@ let hover = null;            // pointer position in mm
 let snap = null;             // object snap under the pointer: { p, kind }
 let hoverLine = null;        // Angle: the line under the pointer, [a, b]
 let hoverArc = null;         // Angle: the arc under the pointer (nearestArc), when no line is
+let hoverSide = null;        // Horizontal, Vertical, Aligned: the straight side under the pointer (sideAt)
+let sidePick = null;         // the side the two points came from: { side, flat, a, b } (a, b: picks[0], picks[1])
 // Tracking, like Rhino's: pause on an end and its line's continuation can be crossed with another's
 let tracked = [], trackedFor = null; // [{ p, lines }], newest last, for the drawing trackedFor
 let dwell = null, dwellAt = null;    // the timer that adds the end under the pointer
@@ -533,6 +535,7 @@ const CORNER = ["end", "int", "knot"];
 // Does the next click pick a point (so snaps apply)? Not when it picks a circle, a part or a line.
 function picksPoint() {
   if (drag) return drag.snap;
+  if ("hva".includes(mode) && !picks.length && hoverSide) return false; // a click takes the side
   if ("hval".includes(mode)) return true;
   if ("dr".includes(mode)) return picks.length === 1;
   if (mode === "g") return picks.length === 0 ? !hoverLine && !hoverArc : angleByPoints() || !!angleDim(null);
@@ -541,7 +544,9 @@ function picksPoint() {
 
 // The direction Size measures a part along (degrees, -45 to 45): the straight edge under the
 // pointer, else the direction most of its straight edges run in; 0 is square to the page.
-const sizeAngle = (it, p) => (p ? edgeDirection(it.segs, p, tol()) : null) ?? mainDirection(it.segs);
+// A tap of Alt (sizeSquare) measures square to the page whatever the part's turn, until tapped again.
+let sizeSquare = false;
+const sizeAngle = (it, p) => (sizeSquare ? 0 : (p ? edgeDirection(it.segs, p, tol()) : null) ?? mainDirection(it.segs));
 
 // Overall size of a part: its width and height (only the width for a horizontal line, only the
 // height for a vertical one). edge: the line follows the Overall offset field until it's dragged.
@@ -606,6 +611,18 @@ function renderOverlay() {
   const mark = (p, colourName, size = 5, fill = "none") => el("rect", { x: p[0] - size * k, y: p[1] - size * k, width: 2 * size * k, height: 2 * size * k, fill, stroke: colourName, "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }, gOverlay);
   const dash = (a, b) => el("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
   const thick = (l) => el("line", { x1: l[0][0], y1: l[0][1], x2: l[1][0], y2: l[1][1], stroke: "#e07b00", "stroke-width": 4, opacity: 0.6, "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }, gOverlay);
+  if ("hva".includes(mode)) { // a side: highlighted, its virtual corners dashed in, each with a cross
+    const sp = pickedSide(), s = sp ? sp.side : !picks.length ? hoverSide : null;
+    if (s) {
+      thick(s.line);
+      if (!sp?.flat) s.ends.forEach((p, i) => {
+        if (s.kinds[i] === "end") return;
+        for (const v of s.via[i]) dash(v, p);
+        const c = 5 * k;
+        el("path", { d: `M${p[0] - c} ${p[1] - c}L${p[0] + c} ${p[1] + c}M${p[0] - c} ${p[1] + c}L${p[0] + c} ${p[1] - c}`, stroke: "#e07b00", "stroke-width": 1.5, "vector-effect": "non-scaling-stroke" }, gOverlay);
+      });
+    }
+  }
   if ("hval".includes(mode)) {
     for (const p of picks) mark(p, "#e07b00", 3);
     if (picks.length === 1 && hover && mode !== "l") dash(picks[0], aim());
@@ -1069,6 +1086,10 @@ function prompt() {
     let out = null; try { out = arrowOutside(read(), { r: picks[0].r, one: swapNext }); } catch { /* a bad style field */ }
     if (out !== null) text += ` Arrows: ${out ? "one pointing in from outside" : "on the circle"} (tap ${KEYS.alt} for ${out ? "arrows on the circle" : "one from outside"}).`;
   }
+  if (mode === "o") text += sizeSquare ? ` Square to the page, even for a turned part (tap ${KEYS.alt} to measure turned parts along their edges).` : ` Tap ${KEYS.alt} to measure square to the page, even a turned part.`;
+  // a side picked with rounded ends: to its corners or flat, and what a tap of Alt does
+  const sp = pickedSide();
+  if (sp && picks.length === 2 && rounded(sp.side)) text += sp.flat ? ` Flat only: between the side's tangent points (tap ${KEYS.alt} to measure to its corners).` : ` To the side's corners, past its rounding (tap ${KEYS.alt} for flat only).`;
   setStatus(`${NAMES[mode]}: ${text} ${backHint()}`.trimEnd());
 }
 
@@ -1081,6 +1102,10 @@ function altTapped() {
     const e = { ...d }; if (drag.one) e.one = true; else delete e.one;
     dims = dims.map((x, j) => (j === drag.i ? e : x)); drag.moved = true; syncDims();
     renderDims(); renderOverlay();
+  } else if ("hva".includes(mode)) {
+    toggleSideFlat();
+  } else if (mode === "o") {
+    sizeSquare = !sizeSquare; prompt(); refreshSnap();
   } else if ("dr".includes(mode)) {
     swapNext = !swapNext; prompt(); renderDims(); renderOverlay();
   } else if (mode === "s" && sel >= 0 && !editing && "dr".includes(dims[sel].type)) swapArrows();
@@ -1098,7 +1123,7 @@ function swapArrows() {
 
 function setMode(m) {
   if (editing) closeEditor(true);
-  mode = m; picks = []; hot = -1; swapNext = false; resetAcross(); forgetTracks();
+  mode = m; picks = []; sidePick = null; hoverSide = null; hot = -1; swapNext = false; resetAcross(); forgetTracks();
   if (m !== "s") lastTool = m;
   if (m !== "s") sel = -1;
   for (const b of document.querySelectorAll("button.mode")) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
@@ -1114,6 +1139,12 @@ function click(p) {
   if (picksPoint()) p = [...(snap?.p ?? p)];
   forgetTracks(); // tracking lines are for one pick
   if ("hva".includes(mode)) {
+    if (!picks.length && hoverSide) { // a side: both its points at once
+      const pts = sideSpan(hoverSide, false);
+      picks = pts; sidePick = { side: hoverSide, flat: false, a: pts[0], b: pts[1] };
+      prompt(); refreshSnap();
+      return;
+    }
     if (picks.length < 2) {
       if (picks.length === 1 && samePoint(p, picks[0])) return setStatus("That's the same point. Click a different one.", true);
       if (picks.length === 1 && mode !== "a") {
@@ -1275,14 +1306,51 @@ function levelTrack() {
   if (d && "hv".includes(d.type) && drag.keys?.length === 1 && ["p1", "p2"].includes(drag.keys[0])) return [{ p: d[drag.keys[0] === "p1" ? "p2" : "p1"], d: dir(d.type) }];
   return [];
 }
+// Horizontal, Vertical, Aligned: the straight side a first click would take, or null. A snap that
+// is a point of its own (an end, a midpoint, a crossing, a centre...) wins over the side under it;
+// a side too short to tell from its snaps, or with no length this way (an upright side for
+// Horizontal), isn't offered.
+const ON_LINE = ["near", "perp", "tan"];
+function sideUnder(p, on) {
+  const kinds = on.filter((k) => !ON_LINE.includes(k));
+  if (kinds.length && findSnap(drawing, p, tol(), { on: kinds, tracks: trackList().flatMap((t) => t.lines) })) return null;
+  const s = sideAt(drawing, p, tol());
+  if (!s || Math.hypot(s.line[1][0] - s.line[0][0], s.line[1][1] - s.line[0][1]) < 3 * tol()) return null;
+  return sideSpan(s, false) ? s : null;
+}
+// A side's two points (to its corners, or flat: tangent point to tangent point), or null if they
+// have no length in this tool's direction.
+function sideSpan(s, flat) {
+  const [a, b] = flat ? s.line : s.ends;
+  const along = mode === "h" ? Math.abs(b[0] - a[0]) : mode === "v" ? Math.abs(b[1] - a[1]) : Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return along > 1e-6 ? [[...a], [...b]] : null;
+}
+const rounded = (s) => s.kinds.some((k) => k !== "end");
+// The side the picked points came from, while they still are its two points.
+const pickedSide = () => (sidePick && picks.length >= 2 && picks[0] === sidePick.a && picks[1] === sidePick.b ? sidePick : null);
+function toggleSideFlat() {
+  const sp = pickedSide();
+  if (!sp || picks.length !== 2 || !rounded(sp.side)) return false;
+  const pts = sideSpan(sp.side, !sp.flat);
+  if (!pts) { setStatus("Flat only, that side has no length this way.", true); return true; }
+  picks = pts; sidePick = { ...sp, flat: !sp.flat, a: pts[0], b: pts[1] };
+  prompt(); refreshSnap();
+  return true;
+}
+
 function updateSnap(p) {
   const on = activeKinds();
   const first = mode === "g" && p && drawing && !picks.length && !drag;
   const corner = first && on.some((k) => CORNER.includes(k)) && findSnap(drawing, p, tol(), { on: on.filter((k) => CORNER.includes(k)) });
   hoverLine = mode === "g" && p && drawing && !corner && !drag && (first || (picks.length === 1 && picks[0].line)) ? nearestLine(drawing, p, tol()) : null;
   hoverArc = first && !corner && !hoverLine ? nearestArc(drawing, p, tol()) : null;
+  hoverSide = "hva".includes(mode) && p && drawing && !picks.length && !drag ? sideUnder(p, on) : null;
   const from = drag ? null : ("hva".includes(mode) && picks.length === 1) || (angleByPoints() && picks.length < 3) ? picks.at(-1) : null;
-  snap = drawing && p && picksPoint() && on.length ? findSnap(drawing, p, tol(), { on, from, tracks: [...trackList().flatMap((t) => t.lines), ...levelTrack()] }) : null;
+  // Horizontal and Vertical (placing, or dragging an end of one): a curve's leftmost and rightmost
+  // (lowest and highest) points snap too
+  const dd = drag && dims[drag.i], kind = dd ? (drag.keys?.length === 1 && ["p1", "p2"].includes(drag.keys[0]) ? dd.type : null) : mode;
+  const extreme = kind === "h" ? 0 : kind === "v" ? 1 : null;
+  snap = drawing && p && picksPoint() && on.length ? findSnap(drawing, p, tol(), { on, from, extreme, tracks: [...trackList().flatMap((t) => t.lines), ...levelTrack()] }) : null;
   // Angle's vertex: on an arc, its centre (not its midpoint or a point on it), unless at a corner
   if (angleByPoints() && picks.length === 1 && !drag && on.includes("cen") && !CORNER.includes(snap?.kind)) {
     const arc = nearestArc(drawing, p, tol());
@@ -1407,7 +1475,7 @@ svg.addEventListener("pointerup", (e) => {
   if (down && !down.panning && down.button === 2 && !editing) escapeStep(true);
   down = null;
 });
-svg.addEventListener("pointerleave", () => { if (drag) return; hover = null; snap = null; hoverLine = null; hoverArc = null; if (hot >= 0) hot = -1; renderDims(); renderOverlay(); });
+svg.addEventListener("pointerleave", () => { if (drag) return; hover = null; snap = null; hoverLine = null; hoverArc = null; hoverSide = null; if (hot >= 0) hot = -1; renderDims(); renderOverlay(); });
 svg.addEventListener("contextmenu", (e) => e.preventDefault());
 svg.addEventListener("wheel", (e) => {
   e.preventDefault();
