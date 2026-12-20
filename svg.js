@@ -1,11 +1,14 @@
 // LightBurn 2.3's "Send Design to Web Tool" button hands the page its design (the selection, or
-// everything) as design.svg. That SVG keeps LightBurn's coordinates with y negated: each shape has
-// transform="matrix(a,b,c,d,e,f)" with a negative determinant, and a point drawn at (x, y) is
-// LightBurn's (x, -y). Layers come only as stroke (or fill) colours; tool layers T1 and T2 are there
-// with display:none; text comes as outlines; groups are flattened; nothing else (no PowerScale) is kept.
+// everything) as design.svg. The SVG is drawn as LightBurn shows the design, which depends on the
+// laser's origin corner: each shape's transform is the view flip V times its own XForm, with
+//   front left  V = (x, -y)    back left  V = (x, y)    front right  V = (-x, -y)    back right  V = (-x, y)
+// Paths keep the project's own numbers in `d`, with V alone as their transform (none at the back left).
+// Layers come only as stroke (or fill) colours; tool layers T1 and T2 are there with display:none;
+// text comes as outlines; groups are flattened; nothing else (no PowerScale) is kept.
 //
-// lightBurnSvgToProject() turns such an SVG into an equivalent .lbrn2 (Rect, Ellipse and Path
-// shapes at LightBurn's coordinates), so the page reads it like a saved project.
+// lightBurnSvgToProject() turns such an SVG into an equivalent .lbrn2 at the project's coordinates,
+// with MirrorX/MirrorY for the corner, so the page reads it like a saved project (and shows it, and
+// sends dimensions back, the way LightBurn shows it).
 
 import { parseXml } from "./lib/xml.js";
 import { LAYER_COLOURS } from "./tool.js";
@@ -15,8 +18,8 @@ const num = (s) => Number.parseFloat(s);
 const fmt = (v) => String(Math.round(v * 1e6) / 1e6);
 // m after n, both [a, b, c, d, e, f] as in SVG and in .lbrn2 XForm
 const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-const FLIP = [1, 0, 0, -1, 0, 0]; // SVG user space -> LightBurn: y negated
 const ID = [1, 0, 0, 1, 0, 0];
+const viewFlip = ({ mirrorX, mirrorY }) => [mirrorX ? -1 : 1, 0, 0, mirrorY ? 1 : -1, 0, 0]; // its own inverse
 
 // "matrix(...)" and "translate(...)" (what LightBurn writes); anything else gives null.
 function transformOf(s) {
@@ -49,21 +52,29 @@ function layerOfStyle(st) {
   return c ? PALETTE.indexOf(c.toLowerCase()) : -1;
 }
 
-/** True if `text` looks like LightBurn's SVG export: size in mm, every shape flipped in y. */
+const rootOf = (text) => { try { return parseXml(text).children.find((c) => c.tag === "svg") ?? null; } catch { return null; } };
+
+/** True if `text` looks like LightBurn's SVG export: size in mm, a flat list of shapes, each with
+ * LightBurn's style (a stroke width in mm), transforms LightBurn writes. */
 export function isLightBurnSvg(text) {
-  let root;
-  try { root = parseXml(text).children.find((c) => c.tag === "svg"); } catch { return false; }
+  const root = rootOf(text);
   if (!root || !/mm$/.test(root.attrs.width ?? "") || !/mm$/.test(root.attrs.height ?? "") || !root.attrs.viewBox) return false;
-  let shapes = 0, flipped = 0;
-  const walk = (n, m) => {
-    const t = transformOf(n.attrs.transform);
-    if (!t) return;
-    const mm = mul(m, t);
-    if (SHAPES.has(n.tag)) { shapes++; if (mm[0] * mm[3] - mm[1] * mm[2] < 0) flipped++; }
-    for (const c of n.children) walk(c, mm);
-  };
-  walk(root, ID);
-  return shapes > 0 && flipped === shapes;
+  const shapes = root.children.filter((c) => SHAPES.has(c.tag));
+  return shapes.length > 0 && root.children.every((c) => SHAPES.has(c.tag) || c.tag === "image") &&
+    shapes.every((c) => /stroke-width:\s*[\d.]+mm/.test(c.attrs.style ?? "") && transformOf(c.attrs.transform));
+}
+
+/** The origin corner the SVG was drawn for. A path's transform is the view flip itself; without a
+ * plain one, the viewBox tells (a design sits on the bed, at positive coordinates). */
+export function svgCorner(root) {
+  for (const c of root.children) {
+    if (c.tag !== "path") continue;
+    const m = transformOf(c.attrs.transform);
+    if (m && Math.abs(Math.abs(m[0]) - 1) < 1e-9 && Math.abs(Math.abs(m[3]) - 1) < 1e-9 && !m[1] && !m[2] && !m[4] && !m[5])
+      return { mirrorX: m[0] < 0, mirrorY: m[3] > 0 };
+  }
+  const [x, y, w, h] = (root.attrs.viewBox ?? "").split(/[\s,]+/).map(num);
+  return { mirrorX: x + w / 2 < 0, mirrorY: y + h / 2 > 0 };
 }
 
 // Path data as absolute commands: [["M", x, y], ["L", x, y], ["C", x1, y1, x2, y2, x, y], ["Z"]].
@@ -120,11 +131,12 @@ function pathShape(cmds, m, layer) {
 /**
  * LightBurn's SVG (Send Design to Web Tool) as .lbrn2 text.
  * `skipLayer`: shapes on this layer are left out (the page's dimension layer: earlier dimensions).
- * Returns { lbrn2, shapes, skippedOnLayer, unknownColour, notRead }.
+ * Returns { lbrn2, shapes, skippedOnLayer, unknownColour, notRead, corner }.
  */
 export function lightBurnSvgToProject(text, { skipLayer = -1 } = {}) {
-  const root = parseXml(text).children.find((c) => c.tag === "svg");
+  const root = rootOf(text);
   if (!root) throw new Error("This isn't an SVG file.");
+  const corner = svgCorner(root), V = viewFlip(corner);
   const out = [];
   let skippedOnLayer = 0, unknownColour = 0, notRead = 0;
   const walk = (node, parent) => {
@@ -137,7 +149,7 @@ export function lightBurnSvgToProject(text, { skipLayer = -1 } = {}) {
     let layer = layerOfStyle(st);
     if (layer < 0) { unknownColour++; layer = 0; }
     if (layer === skipLayer) { skippedOnLayer++; return; }
-    const L = mul(FLIP, m); // element space -> LightBurn
+    const L = mul(V, m); // element space -> the project's coordinates
     const xf = (cx, cy) => { const k = mul(L, [1, 0, 0, 1, cx, cy]); return k.map(fmt).join(" "); };
     const a = (k) => num(node.attrs[k] ?? 0) || 0;
     switch (node.tag) {
@@ -181,6 +193,6 @@ export function lightBurnSvgToProject(text, { skipLayer = -1 } = {}) {
   };
   walk(root, ID);
   const shapes = out.filter(Boolean);
-  const lbrn2 = `<?xml version="1.0" encoding="UTF-8"?>\n<LightBurnProject AppVersion="2.3.00" FormatVersion="1" MaterialHeight="0" MirrorX="False" MirrorY="False">\n${shapes.join("\n")}\n</LightBurnProject>\n`;
-  return { lbrn2, shapes: shapes.length, skippedOnLayer, unknownColour, notRead };
+  const lbrn2 = `<?xml version="1.0" encoding="UTF-8"?>\n<LightBurnProject AppVersion="2.3.00" FormatVersion="1" MaterialHeight="0" MirrorX="${corner.mirrorX ? "True" : "False"}" MirrorY="${corner.mirrorY ? "True" : "False"}">\n${shapes.join("\n")}\n</LightBurnProject>\n`;
+  return { lbrn2, shapes: shapes.length, skippedOnLayer, unknownColour, notRead, corner };
 }

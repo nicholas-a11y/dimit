@@ -1548,7 +1548,7 @@ function load(text, name, page, svg = null) {
   // A project saved for a device with its origin on the right or at the back, opened in LightBurn
   // with a device that has another origin, is turned round there to look the same: this file's
   // coordinates no longer match, and dimensions would land mirrored. The page can't see the device.
-  const corner = { x: "front right", y: "back left", xy: "back right" }[d.mirror];
+  const corner = !svg && { x: "front right", y: "back left", xy: "back right" }[d.mirror]; // an SVG is as LightBurn shows it now
   const mirrorNote = corner ? ` This project was saved for ${d.device || "a device"} with its origin at the ${corner}. If ${appName()} has a device with another origin selected now, it turned the drawing round when it opened it: save it in ${appName()} first, then open it here again.` : "";
   // From Send Design to Web Tool: the shapes only, as SVG. Earlier dimensions, groups and the project's notes aren't in it.
   const lay = Number(form.elements.layer.value);
