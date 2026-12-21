@@ -3,7 +3,7 @@
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
 import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, label, shareJoints, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
-import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, sideAt, mainDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
+import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, sideAt, mainDirection, frameDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { lightBurnSvgToProject, isLightBurnSvg } from "./svg.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
@@ -35,7 +35,7 @@ const PROMPTS = {
   d: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°; with Shift, come back to the centre to lock the line across the circle)."],
   r: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes (hold Shift for steps of 45°)."],
-  o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added, along its edges if it's turned (hover a straight edge to measure along that one). Shift+click: the whole object or group."],
+  o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added, along its turn if it's turned (hover a straight edge to measure along that one). Shift+click: the whole object or group."],
 };
 const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line, or click empty space for its angle from horizontal or vertical: the corner is the end you move towards; move out sideways for horizontal, up or down for vertical (where you click picks which angle).", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
 const ANGLE_POINTS = [ANGLE_LINES[0], "Click the vertex: the corner, or an arc's centre.", "Click the other end.", ANGLE_LINES[2]];
@@ -558,10 +558,11 @@ function picksPoint() {
 }
 
 // The direction Size measures a part along (degrees, -45 to 45): the straight edge under the
-// pointer, else the direction most of its straight edges run in; 0 is square to the page.
+// pointer, else the turn its shapes were given in LightBurn (kept in their XForm: ellipses, text,
+// paths), else the direction most of its straight edges run in; 0 is square to the page.
 // A tap of Alt (sizeSquare) measures square to the page whatever the part's turn, until tapped again.
 let sizeSquare = false;
-const sizeAngle = (it, p) => (sizeSquare ? 0 : (p ? edgeDirection(it.segs, p, tol()) : null) ?? mainDirection(it.segs));
+const sizeAngle = (it, p) => (sizeSquare ? 0 : (p ? edgeDirection(it.segs, p, tol()) : null) ?? (frameDirection(it.segs) || mainDirection(it.segs)));
 
 // Overall size of a part: its width and height (only the width for a horizontal line, only the
 // height for a vertical one). edge: the line follows the Overall offset field until it's dragged.
@@ -1101,7 +1102,7 @@ function prompt() {
     let out = null; try { out = arrowOutside(read(), { r: picks[0].r, one: swapNext }); } catch { /* a bad style field */ }
     if (out !== null) text += ` Arrows: ${out ? "one pointing in from outside" : "on the circle"} (tap ${KEYS.alt} for ${out ? "arrows on the circle" : "one from outside"}).`;
   }
-  if (mode === "o") text += sizeSquare ? ` Square to the page, even for a turned part (tap ${KEYS.alt} to measure turned parts along their edges).` : ` Tap ${KEYS.alt} to measure square to the page, even a turned part.`;
+  if (mode === "o") text += sizeSquare ? ` Square to the page, even for a turned part (tap ${KEYS.alt} to measure turned parts along their turn).` : ` Tap ${KEYS.alt} to measure square to the page, even a turned part.`;
   // a side picked with rounded ends: to its corners or flat, and what a tap of Alt does
   const sp = pickedSide();
   if (sp && picks.length === 2 && rounded(sp.side)) text += sp.flat ? ` Flat only: between the side's tangent points (tap ${KEYS.alt} to measure to its corners).` : ` To the side's corners, past its rounding (tap ${KEYS.alt} for flat only).`;

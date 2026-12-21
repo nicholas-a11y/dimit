@@ -250,6 +250,15 @@ export function readDrawing(text, page) {
   function walk(node, m, g, layerOverride) {
     const type = node.attrs.Type;
     const t = mul(m, xformOf(node));
+    const first = g.segs.length;
+    try { walkShape(node, t, g, layerOverride, m); } finally {
+      // a rotation done in LightBurn stays in the shape's XForm, so each segment remembers the
+      // direction of its shape's own axes (degrees, as mainDirection; null when skewed)
+      if (type !== "Group") { const f = frameAngle(t); for (let i = first; i < g.segs.length; i++) if (!("frame" in g.segs[i])) g.segs[i].frame = f; }
+    }
+  }
+  function walkShape(node, t, g, layerOverride, m) {
+    const type = node.attrs.Type;
     const layer = layerOverride ?? layerOf(node);
     const P = (x, y) => apply(t, [x, y]);
     switch (type) {
@@ -858,25 +867,47 @@ export function sideAt(drawing, p, tol) {
 
 const fold90 = (a) => { a = ((a % 90) + 90) % 90; return a > 45 ? a - 90 : a; }; // degrees, into (-45, 45]
 const DIR_TOL = 0.2; // degrees: edges this close count as one direction
+/** The direction of a transform's x axis (as mainDirection), or null when its axes aren't square. */
+function frameAngle(t) {
+  const lx = Math.hypot(t[0], t[1]), ly = Math.hypot(t[2], t[3]);
+  if (!(lx > 1e-12 && ly > 1e-12) || Math.abs(t[0] * t[2] + t[1] * t[3]) > 1e-4 * lx * ly) return null;
+  const a = fold90((Math.atan2(t[1], t[0]) * 180) / Math.PI);
+  return Math.abs(a) < 1e-3 ? 0 : a;
+}
+
+/**
+ * The direction (as mainDirection) its shapes were turned to in LightBurn, when every segment of
+ * segs comes from a shape turned the same way (within DIR_TOL), else null.
+ */
+export function frameDirection(segs) {
+  let a = null;
+  for (const sg of segs) {
+    if (sg.frame == null) return null;
+    if (a === null) a = sg.frame;
+    else if (Math.abs(fold90(sg.frame - a)) > DIR_TOL) return null;
+  }
+  return a;
+}
+
 /**
  * The direction (degrees, -45 to 45, mod 90) that more than half the length of an outline's
- * straight edges runs in, or along at right angles to; 0 when that is square to the page, or when
- * no direction has the majority (curves, mixed angles).
+ * straight edges runs in, or along at right angles to; 0 when that is square to the page. When
+ * no direction has the majority (curves, mixed angles), `none` (0 unless given).
  */
-export function mainDirection(segs) {
+export function mainDirection(segs, none = 0) {
   const lines = segs.filter((sg) => !sg.c0 && !sg.text).map((sg) => {
     const dx = sg.b[0] - sg.a[0], dy = sg.b[1] - sg.a[1];
     return { a: fold90((Math.atan2(dy, dx) * 180) / Math.PI), w: Math.hypot(dx, dy) };
   }).filter((l) => l.w > 1e-6);
   const total = lines.reduce((t, l) => t + l.w, 0);
-  if (!total) return 0;
+  if (!total) return none;
   const near = (x, y) => Math.abs(fold90(x - y)) <= DIR_TOL;
   let best = 0, bestW = 0;
   for (const l of lines) {
     const w = lines.reduce((t, m) => t + (near(l.a, m.a) ? m.w : 0), 0);
     if (w > bestW + 1e-9) { bestW = w; best = l.a; }
   }
-  if (bestW <= total / 2) return 0;
+  if (bestW <= (total / 2) * (1 + 1e-9)) return none; // a tie isn't a majority, whatever the float noise
   // the length-weighted mean of the edges in that direction
   let sum = 0;
   for (const m of lines) if (near(best, m.a)) sum += m.w * (best + fold90(m.a - best));
