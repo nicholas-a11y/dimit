@@ -222,7 +222,7 @@ function showStyle() {
   const { active, from } = activeStyle();
   const group = (name, list) => {
     const g = document.createElement("optgroup"); g.label = name;
-    for (const s of list) g.append(new Option(s.name, s.id));
+    for (const s of list) g.append(Object.assign(new Option(s.name, s.id), { title: s.note ?? "" }));
     return g;
   };
   styleSel.replaceChildren(
@@ -231,18 +231,12 @@ function showStyle() {
     ...(myStyles.length ? [group("My styles", myStyles)] : []),
   );
   styleSel.value = active ? active.id : "";
-  // The panel's list
-  const mk = (s) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.dataset.id = s.id;
-    b.setAttribute("aria-pressed", String(active?.id === s.id));
-    b.append(s.name);
-    const note = from?.id === s.id ? "changed" : s.note;
-    if (note) b.append(Object.assign(document.createElement("small"), { textContent: note }));
-    return b;
-  };
-  const head = (t) => Object.assign(document.createElement("div"), { className: "grp", textContent: t });
-  $("styleList").replaceChildren(head("Built in"), ...BUILT_IN.map(mk), ...(myStyles.length ? [head("My styles"), ...myStyles.map(mk)] : []));
+  // The panel names the style its settings and buttons are for (picked on the style bar)
+  const now = active ?? from, kind = now && myStyles.some((s) => s.id === now.id) ? "My style" : now ? "Built-in style" : "";
+  $("styleNow").replaceChildren(
+    ...(now ? [`${kind}: `, Object.assign(document.createElement("b"), { textContent: now.name + (from ? " (changed)" : "") })] : [Object.assign(document.createElement("b"), { textContent: customLabel })]),
+    ...(now?.note ? [Object.assign(document.createElement("small"), { textContent: now.note })] : []),
+  );
   const mine = myStyles.find((s) => s.id === (active ?? from)?.id);
   $("styleUpdate").hidden = !(from && mine);
   if (from && mine) $("styleUpdate").textContent = `Update “${mine.name}”`;
@@ -278,7 +272,6 @@ styleSel.addEventListener("wheel", (e) => {
   const i = ids.indexOf(styleSel.value), next = ids[i < 0 ? (step > 0 ? 0 : ids.length - 1) : i + step];
   if (next && next !== styleSel.value) { styleSel.value = next; pickStyle(next); }
 }, { passive: false });
-$("styleList").addEventListener("click", (e) => { const b = e.target.closest("button[data-id]"); if (b) pickStyle(b.dataset.id); });
 
 // Save as new, rename: one name field, opened under the buttons.
 let naming = null; // "new" | "rename"

@@ -139,12 +139,9 @@
   .plainBtn[aria-expanded=true] { background: #eaf2fd; border-color: #1a6be0; }
   #stylePanel { gap: 8px; }
   #stylePanel .setHead { font-size: 12.5px; font-weight: 600; margin-top: 6px; }
-  .styleList { display: flex; flex-direction: column; gap: 1px; }
-  .styleList .grp { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #52606d; padding: 8px 8px 2px; }
-  .styleList button { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; border: 0; border-radius: 6px; background: transparent; padding: 6px 8px; font-size: 13.5px; color: #1f2933; }
-  .styleList button:hover { background: #eef4fd; }
-  .styleList button[aria-pressed=true] { background: #eaf2fd; font-weight: 600; }
-  .styleList button small { margin-left: auto; font-size: 11.5px; font-weight: 400; color: #52606d; }
+  .styleNow { padding: 8px 10px; border-radius: 6px; background: #eaf2fd; font-size: 13.5px; color: #1f2933; }
+  .styleNow b { font-weight: 600; }
+  .styleNow small { display: block; margin-top: 2px; font-size: 11.5px; color: #52606d; }
   .styleBtns { display: flex; flex-wrap: wrap; gap: 6px; }
   .styleBtns button, .styleNameRow button { height: 30px; font-size: 12.5px; }
   .styleBtns button[hidden] { display: none; }
@@ -317,7 +314,7 @@
       <button id="styleClose" class="iconBtn" data-icon="close" type="button" title="Close"></button>
     </div>
     <p class="hint"><a href="./#demo" id="styleDemo">Load the example part</a> to see the style on a drawing.</p>
-    <div id="styleList" class="styleList" role="group" aria-label="Styles"></div>
+    <div id="styleNow" class="styleNow" aria-live="polite"></div>
     <div class="styleBtns">
       <button id="styleSave" type="button" title="Keep these settings as a style of your own">Save as new…</button>
       <button id="styleUpdate" type="button" hidden>Update</button>
