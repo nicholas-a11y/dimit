@@ -1723,11 +1723,19 @@ function showFontNote() {
 }
 $("fontLoad").addEventListener("click", async () => {
   if (typeof window.queryLocalFonts !== "function") return setStatus("This browser can't list its fonts (Edge, Chrome and LightBurn can). Type a font name instead.", true);
+  // Once turned down (No, or the question closed), it isn't asked again: LightBurn until it restarts,
+  // Edge and Chrome until it's allowed in the site's settings.
+  const refused = inLightBurn
+    ? `Font access was turned down (No, or the question was closed), and ${appName()} won't ask again until it restarts. Close ${appName()}, open it again, press List my fonts… and answer Yes. Or type a font name.`
+    : "Font access is blocked for this site. Allow Fonts in the site's settings (the icon left of the address), then press List my fonts… again. Or type a font name.";
+  let state = "prompt";
+  try { state = (await navigator.permissions.query({ name: "local-fonts" })).state; } catch { /* not known: just ask */ }
+  if (state === "denied") return setStatus(refused, true);
   setStatus(inLightBurn ? `Asking for this computer's fonts: answer Yes in ${appName()}'s Permission Request.` : "Asking for this computer's fonts…");
   let fonts = [];
   try { fonts = await window.queryLocalFonts(); } catch (err) { return setStatus(`The fonts couldn't be listed (${err.message}). Type a font name instead.`, true); }
   const families = [...new Set(fonts.map((x) => x.family))].filter((f) => f && !f.includes(",")).sort((a, b) => a.localeCompare(b));
-  if (!families.length) return setStatus("No fonts were given: the permission was refused. Press List my fonts… again to be asked again, or type a font name.", true);
+  if (!families.length) return setStatus(refused, true);
   myFonts = families;
   try { localStorage.setItem(FONTS_KEY, JSON.stringify(families)); } catch { /* not kept */ }
   fillFonts();
