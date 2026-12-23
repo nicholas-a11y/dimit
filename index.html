@@ -123,8 +123,17 @@
   #styleSel { min-width: 200px; max-width: 280px; }
   .plainBtn { height: 28px; padding: 0 10px; font-size: 13px; border: 1px solid #c9d1da; border-radius: 5px; background: #fff; }
   .plainBtn:hover { background: #e9edf2; }
-  .fontPick { display: flex; gap: 6px; min-width: 0; }
-  .fontPick input { flex: 1; min-width: 0; }
+  .fontPick { position: relative; display: flex; gap: 6px; min-width: 0; }
+  .fontBox { position: relative; flex: 1; display: flex; min-width: 0; }
+  .fontBox input { flex: 1; min-width: 0; padding-right: 22px; }
+  .fontOpen { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 20px; border: 0; background: transparent; cursor: pointer; color: #52606d; font-size: 12px; }
+  .fontMenu { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; margin-top: 2px; max-height: 280px; overflow-y: auto; background: #fff; border: 1px solid #c9d1da; border-radius: 5px; box-shadow: 0 4px 14px rgba(0,0,0,.15); padding: 2px 0; }
+  .fontMenu[hidden] { display: none; }
+  .fontMenu div { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; font-size: 13px; line-height: 20px; height: 20px; white-space: nowrap; cursor: pointer; color: #1f2933; }
+  .fontMenu .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .fontMenu .smp { flex: none; width: 62px; overflow: hidden; font-size: 15px; color: #52606d; text-align: right; }
+  .fontMenu div[aria-selected=true], .fontMenu div:hover { background: #e3effd; }
+  .fontMenu div.none { display: block; height: auto; color: #7b8794; font-style: italic; font-size: 12.5px; white-space: normal; cursor: default; background: none; }
   .fontPick .plainBtn { white-space: nowrap; padding: 0 8px; }
   .fontNote { margin: -2px 0 2px 112px; font-size: 12px; }
   .plainBtn[aria-expanded=true] { background: #eaf2fd; border-color: #1a6be0; }
@@ -345,8 +354,7 @@
     <label class="srow" id="markRow" title="A unit mark after each number">Unit mark<select form="options" id="mark" name="mark"><option value="">None</option><option value="sym">"</option><option value="word">in</option></select></label>
     <label class="srow" title="Model scale: the numbers show the full-size lengths the drawing stands for. Text, arrows and gaps stay their real size; angles stay in degrees.">Model scale<span class="withUnit"><select id="scalePick" aria-label="Model scale"></select><span id="scaleOther" class="withUnit" hidden>1 :<input form="options" id="scale" name="scale" type="number" min="0.01" max="10000" step="any" aria-label="Scale, 1 to"></span></span></label>
     <div class="setHead">Text</div>
-    <label class="srow" title="The font LightBurn writes the text in. A computer without it shows LightBurn's default font instead">Font<span class="fontPick"><input form="options" id="font" name="font" list="fontList" autocomplete="off" spellcheck="false"><button type="button" id="fontLoad" class="plainBtn" title="Ask for this computer's installed fonts and offer them in the Font field">List my fonts…</button></span></label>
-    <datalist id="fontList"></datalist>
+    <div class="srow" title="The font LightBurn writes the text in. A computer without it shows LightBurn's default font instead"><label for="font">Font</label><span class="fontPick"><span class="fontBox"><input form="options" id="font" name="font" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="fontMenu" aria-autocomplete="list"><button type="button" id="fontOpen" class="fontOpen" tabindex="-1" aria-label="Show the fonts">▾</button></span><button type="button" id="fontLoad" class="plainBtn" title="Ask for this computer's installed fonts and offer them in the Font field">List my fonts…</button><div id="fontMenu" class="fontMenu" role="listbox" aria-label="Fonts" hidden></div></span></div>
     <p id="fontNote" class="hint fontNote" hidden></p>
     <label class="srow">Size<span class="withUnit"><input form="options" id="textSize" name="textSize" type="number" min="0" step="any"><span class="u"></span></span></label>
     <label class="srow" title="Space between the text and the dimension line. Empty: 0.3 × the text size + 0.5 mm">Text gap<span class="withUnit"><input form="options" id="textGap" name="textGap" type="number" min="0" step="any" placeholder="auto"><span class="u"></span></span></label>

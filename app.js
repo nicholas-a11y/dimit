@@ -1707,9 +1707,58 @@ function chainDims(at) {
 const COMMON_FONTS = ["Arial", "Arial Narrow", "Calibri", "Cambria", "Candara", "Consolas", "Courier New", "Georgia", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
 const FONTS_KEY = "dimit-fonts";
 let myFonts = (() => { try { const l = JSON.parse(localStorage.getItem(FONTS_KEY) ?? "null"); return Array.isArray(l) ? l.filter((x) => typeof x === "string") : null; } catch { return null; } })();
+// The list is the page's own (LightBurn's browser doesn't show a <datalist>): ▾ or a click opens it,
+// typing filters it, ↑/↓ Enter Esc; each name is shown in its own font.
+const fontIn = form.elements.font, fontMenu = $("fontMenu");
+let fontShown = [], fontActive = -1, fontPicking = false;
+const fontsAll = () => (myFonts?.length ? myFonts : COMMON_FONTS).filter((f) => !f.includes(","));
+function openFontMenu(filtered) {
+  const q = filtered ? fontIn.value.trim().toLowerCase() : "", all = fontsAll();
+  const hit = q ? all.filter((f) => f.toLowerCase().includes(q)) : all;
+  fontShown = q ? [...hit.filter((f) => f.toLowerCase().startsWith(q)), ...hit.filter((f) => !f.toLowerCase().startsWith(q))] : hit;
+  fontMenu.replaceChildren(...(fontShown.length ? fontShown.map((f, i) => {
+    const d = document.createElement("div");
+    d.id = `fontOpt${i}`; d.setAttribute("role", "option"); d.dataset.f = f;
+    const nm = Object.assign(document.createElement("span"), { className: "nm", textContent: f });
+    const smp = Object.assign(document.createElement("span"), { className: "smp", textContent: "Ø12.5" }); // in the font itself
+    smp.style.fontFamily = `"${f}", Arial, sans-serif`;
+    d.append(nm, smp);
+    return d;
+  }) : [Object.assign(document.createElement("div"), { className: "none", textContent: "No font of that name in the list: it's used as typed." })]));
+  fontActive = fontShown.findIndex((f) => f.toLowerCase() === fontIn.value.trim().toLowerCase());
+  fontMenu.hidden = false; fontIn.setAttribute("aria-expanded", "true");
+  markFont();
+}
+function closeFontMenu() { fontMenu.hidden = true; fontIn.setAttribute("aria-expanded", "false"); fontIn.removeAttribute("aria-activedescendant"); fontActive = -1; }
+function markFont() {
+  [...fontMenu.children].forEach((c, i) => c.setAttribute("aria-selected", String(i === fontActive)));
+  const c = fontActive >= 0 ? fontMenu.children[fontActive] : null;
+  if (c) { c.scrollIntoView({ block: "nearest" }); fontIn.setAttribute("aria-activedescendant", c.id); } else fontIn.removeAttribute("aria-activedescendant");
+}
+function pickFont(f) {
+  fontPicking = true; fontIn.value = f; fontIn.dispatchEvent(new Event("input", { bubbles: true })); fontPicking = false;
+  closeFontMenu();
+}
+$("fontOpen").addEventListener("click", () => { if (fontMenu.hidden) { openFontMenu(false); fontIn.focus(); } else closeFontMenu(); });
+fontIn.addEventListener("click", () => { if (fontMenu.hidden) openFontMenu(false); });
+fontIn.addEventListener("input", () => { if (!fontPicking) openFontMenu(true); });
+fontIn.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== fontIn) closeFontMenu(); }, 0));
+fontIn.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (fontMenu.hidden) return openFontMenu(false);
+    if (!fontShown.length) return;
+    fontActive = e.key === "ArrowDown" ? Math.min(fontShown.length - 1, fontActive + 1) : Math.max(0, fontActive - 1);
+    markFont();
+  } else if (e.key === "Enter" && !fontMenu.hidden) {
+    e.preventDefault();
+    if (fontActive >= 0) pickFont(fontShown[fontActive]); else closeFontMenu();
+  } else if (e.key === "Escape" && !fontMenu.hidden) { e.preventDefault(); closeFontMenu(); }
+});
+fontMenu.addEventListener("mousedown", (e) => e.preventDefault()); // keep the field's focus
+fontMenu.addEventListener("click", (e) => { const d = e.target.closest("[data-f]"); if (d) pickFont(d.dataset.f); });
 function fillFonts() {
-  const list = myFonts?.length ? myFonts : COMMON_FONTS;
-  $("fontList").replaceChildren(...list.filter((f) => !f.includes(",")).map((f) => new Option(f)));
+  if (!fontMenu.hidden) openFontMenu(false);
   showFontNote();
 }
 function showFontNote() {
@@ -1742,7 +1791,8 @@ $("fontLoad").addEventListener("click", async () => {
   myFonts = families;
   try { localStorage.setItem(FONTS_KEY, JSON.stringify(families)); } catch { /* not kept */ }
   fillFonts();
-  setStatus(`${families.length} fonts listed: click the Font field (or type) to pick one. They're kept for next time.`);
+  setStatus(`${families.length} fonts listed: pick one from the Font list (or type to find it). They're kept for next time.`);
+  openFontMenu(false); fontIn.focus();
 });
 form.elements.font.addEventListener("input", showFontNote);
 fillFonts();
