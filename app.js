@@ -81,8 +81,14 @@ for (const [k, v] of Object.entries({ ...DEFAULTS, ...saved, dims: DEFAULTS.dims
   if (el) el.type === "checkbox" ? (el.checked = v) : (el.value = v);
 }
 // (an empty text gap or landing stays empty: automatic)
-const read = () => Object.fromEntries([...form.elements].filter((e) => e.name).map((e) =>
-  [e.name, e.type === "checkbox" ? e.checked : AUTO_LENGTHS.includes(e.name) && e.value === "" ? "" : e.type === "number" || /^(layer|arrowLayer|textLayer)$/.test(e.name) ? Number(e.value) : e.value]));
+// fontTry: a font being tried from the Font list (hovered, or reached with ↑/↓), shown on the drawing until the list closes
+let fontTry = null;
+const read = () => {
+  const o = Object.fromEntries([...form.elements].filter((e) => e.name).map((e) =>
+    [e.name, e.type === "checkbox" ? e.checked : AUTO_LENGTHS.includes(e.name) && e.value === "" ? "" : e.type === "number" || /^(layer|arrowLayer|textLayer)$/.test(e.name) ? Number(e.value) : e.value]));
+  if (fontTry) o.font = fontTry;
+  return o;
+};
 if (!ARROW_STYLES[form.elements.arrowStyle.value]) form.elements.arrowStyle.value = DEFAULTS.arrowStyle;
 // Units: the user's own choice once they've made one; before that, a "units=in" (or "units=mm")
 // in the user agent suffix of LightBurn's web tool entry; otherwise mm. A project file doesn't say
@@ -1746,13 +1752,22 @@ function shxSample(f) {
   svg.append(p);
   return svg;
 }
-function closeFontMenu() { fontMenu.hidden = true; fontIn.setAttribute("aria-expanded", "false"); fontIn.removeAttribute("aria-activedescendant"); fontActive = -1; }
+// Show the drawing in font f for now (null: the field's own font again).
+function tryFont(f) {
+  if (f && f.includes(",")) f = null;
+  if (f === fontTry) return;
+  fontTry = f;
+  redrawText();
+}
+function closeFontMenu() { tryFont(null); fontMenu.hidden = true; fontIn.setAttribute("aria-expanded", "false"); fontIn.removeAttribute("aria-activedescendant"); fontActive = -1; }
 function markFont() {
   [...fontMenu.children].forEach((c, i) => c.setAttribute("aria-selected", String(i === fontActive)));
   const c = fontActive >= 0 ? fontMenu.children[fontActive] : null;
   if (c) { c.scrollIntoView({ block: "nearest" }); fontIn.setAttribute("aria-activedescendant", c.id); } else fontIn.removeAttribute("aria-activedescendant");
+  tryFont(fontActive >= 0 ? fontShown[fontActive] : null);
 }
 function pickFont(f) {
+  fontTry = null;
   fontPicking = true; fontIn.value = f; fontIn.dispatchEvent(new Event("input", { bubbles: true })); fontPicking = false;
   closeFontMenu();
 }
@@ -1773,6 +1788,8 @@ fontIn.addEventListener("keydown", (e) => {
   } else if (e.key === "Escape" && !fontMenu.hidden) { e.preventDefault(); closeFontMenu(); }
 });
 fontMenu.addEventListener("mousedown", (e) => e.preventDefault()); // keep the field's focus
+fontMenu.addEventListener("mouseover", (e) => { const d = e.target.closest("[data-f]"); if (d) tryFont(d.dataset.f); });
+fontMenu.addEventListener("mouseleave", () => tryFont(fontActive >= 0 ? fontShown[fontActive] : null));
 fontMenu.addEventListener("click", (e) => { const d = e.target.closest("[data-f]"); if (d) pickFont(d.dataset.f); });
 function fillFonts() {
   if (!fontMenu.hidden) openFontMenu(false);
