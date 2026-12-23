@@ -538,6 +538,8 @@ export function recognise(drawing, options = {}) {
   let cur;
   try { cur = checkOptions({ ...options, dims: "[]" }); } catch { cur = checkOptions({ dims: "[]" }); }
   const offset = Number(options.offset ?? DEFAULTS.offset) * UNITS[units0];
+  // the page's text gap is automatic (follows the text size): read each dimension with its own
+  const autoGap = String(options.textGap ?? DEFAULTS.textGap ?? "") === "" && !options[GAP_SET];
   const circles = drawing.items.flatMap((i) => i.circles ?? []);
   // the drawing's snap points (not the dimensions'): where extension lines that stop short point to
   const tagIdx = new Set((drawing.tagged ?? []).map((g) => g.index));
@@ -569,6 +571,7 @@ export function recognise(drawing, options = {}) {
   };
   const prefer = () => ({ ...cur, ...result.style, ...(numberStyle() ?? {}) });
   const kept = [], retry = [];
+  const sizeOf = new Map(); // dimension -> its text size (mm), as read
   // text gap votes: gap -> dimensions whose text sits at it; and those that show the page's own
   const votes = new Map();
   let gapVote = null, gapAgree = 0;
@@ -578,7 +581,7 @@ export function recognise(drawing, options = {}) {
   };
   const keep = (g, tag, found) => {
     const { fmts, ...S } = found.S;
-    kept.push([g.index, found.d]); result.items.add(g.index);
+    kept.push([g.index, found.d]); result.items.add(g.index); sizeOf.set(found.d, S.textSize);
     for (const f of fmts ?? []) { const k = fmtKey(f), e = fmtCount.get(k); if (e) e.n++; else fmtCount.set(k, { f, n: 1 }); }
     if (found.d.type === "g" && Number.isInteger(S.angleDecimals)) {
       for (const n of S.angleAll ?? [S.angleDecimals]) angleCount.set(n, (angleCount.get(n) ?? 0) + 1);
@@ -618,6 +621,19 @@ export function recognise(drawing, options = {}) {
     }
   }
   result.dims = kept.sort((a, b) => a[0] - b[0]).map(([, d]) => d);
+  // The text size: the most usual becomes the style (the page's own on a tie, then the first);
+  // a dimension with another keeps it as its own (size, mm).
+  {
+    const n = new Map(), key = (v) => +v.toFixed(4);
+    for (const d of result.dims) { const s = sizeOf.get(d); if (s !== undefined) n.set(key(s), (n.get(key(s)) ?? 0) + 1); }
+    const own = key(cur.textSize);
+    const best = [...n].sort((a, b) => b[1] - a[1] || (b[0] === own) - (a[0] === own))[0]?.[0];
+    if (best !== undefined) {
+      const ts = [...sizeOf.values()].find((s) => key(s) === best);
+      result.style.textSize = ts;
+      for (const d of result.dims) { const s = sizeOf.get(d); if (s !== undefined && key(s) !== best) d.size = s; }
+    }
+  }
   const nf = numberStyle();
   if (nf) {
     Object.assign(result.style, { numbers: nf.numbers, scale: nf.scale });
@@ -750,7 +766,7 @@ export function recognise(drawing, options = {}) {
       o = checkOptions(args = {
         ...options, dims: "[]", units: S.units, layer: S.layer ?? P.layer, font: S.font, arrowStyle: S.arrowStyle ?? P.arrowStyle, noteArrow: S.noteArrow ?? P.noteArrow,
         arrowLayer: S.arrowLayer ?? P.arrowLayer, textLayer: S.textLayer ?? P.textLayer,
-        textGap: P.textGap / U, landing: (landing ?? P.landing) / U, dimExtend: (dimExtend ?? P.dimExtend) / U, extFixed: (extFixed ?? P.extFixed) / U,
+        textGap: autoGap ? "" : P.textGap / U, landing: (landing ?? P.landing) / U, dimExtend: (dimExtend ?? P.dimExtend) / U, extFixed: (extFixed ?? P.extFixed) / U,
         decimals: t.decimals ?? P.decimals, scale: t.scale ?? P.scale,
         numbers: S.units === "in" ? t.numbers ?? P.numbers : "decimal", frac: t.frac ?? P.frac, mark: t.mark ?? P.mark,
         sep: t.sep ?? P.sep, zeros: t.zeros ?? P.zeros, round: t.round ?? (t.numbers && t.numbers !== "decimal" ? 0 : P.round), angleDecimals: t.angleDecimals ?? P.angleDecimals,

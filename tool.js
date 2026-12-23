@@ -198,6 +198,7 @@ function check(o) {
     if (d.skip !== undefined && (![1, 2].includes(d.skip) || !"hva".includes(d.type))) throw bad("skip must be 1 or 2, on a linear dimension");
     if (d.covered !== undefined && (![1, 2, 3].includes(d.covered) || !"hva".includes(d.type))) throw bad("covered must be 1, 2 or 3, on a linear dimension");
     if (d.out !== undefined && (![0, 1, 2].includes(d.out) || !"hva".includes(d.type))) throw bad("out must be 0, 1 or 2, on a linear dimension");
+    if (d.size !== undefined && !(typeof d.size === "number" && d.size >= 0.5 && d.size <= 100)) throw bad("size (its own text size) must be from 0.5 to 100 mm");
   });
   const units = String(o.units ?? "mm");
   if (!UNITS[units]) throw new Error("units must be mm or in");
@@ -251,6 +252,7 @@ function check(o) {
   if (!["", "x", "y", "xy"].includes(mirror)) throw new Error('mirror must be "", "x", "y" or "xy"');
   return {
     layer: lay, decimals, units, scale, numbers, frac, mark, sep, zeros, angleDecimals, centre, fit, round, noteArrow, arrowLayer, textLayer, font, dims, arrowStyle, textTurn, textPos, tb, mirror,
+    autoGap: o.textGap === "" || o.textGap == null, autoLanding: o.landing === "" || o.landing == null,
     textGap: o.textGap === "" || o.textGap == null ? 0.3 * textSize + 0.5 : mm("textGap", 0, 50),
     landing: o.landing === "" || o.landing == null ? textSize : mm("landing", 0, 100), dimExtend: mm("dimExtend", 0, 50), extFixed: mm("extFixed", 0, 100),
     textSize, arrow: mm("arrow", 0, 50), gap: mm("gap", 0, 50), extend: mm("extend", 0, 50), centreSize: mm("centreSize", 0, 100),
@@ -688,7 +690,11 @@ function leader(o, d) {
 }
 
 const KINDS = { h: linear, v: linear, a: linear, d: circular, r: circular, g: angular, l: leader };
-const build = (o, d) => { const r = KINDS[d.type](o, d); return { ...r, shapes: r.shapes.filter(Boolean) }; };
+// A dimension with its own text size (size, mm) is drawn with that instead of the style's; an
+// automatic text gap and landing follow it, as they follow the style's.
+const sized = (o, d) => (d.size === undefined || Math.abs(d.size - o.textSize) < 1e-9 ? o
+  : { ...o, textSize: d.size, textGap: o.autoGap ? 0.3 * d.size + 0.5 : o.textGap, landing: o.autoLanding ? d.size : o.landing });
+const build = (o, d) => { const r = KINDS[d.type](sized(o, d), d); return { ...r, shapes: r.shapes.filter(Boolean) }; };
 
 /**
  * The handles of dimension i: [{ keys, p, snap }]. Handles at the same place are merged, so that

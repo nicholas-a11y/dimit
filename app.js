@@ -1114,9 +1114,25 @@ function renderOverlay() {
 
 // ---------- the selected dimension: toolbar, text editor ----------
 
-const toolbar = $("seltools"), editor = $("editor"), editBox = $("editText");
+const toolbar = $("seltools"), editor = $("editor"), editBox = $("editText"), editSize = $("editSize");
+// A dimension's own text size (size, in mm) as the Size fields show it: in the style's units, empty
+// for the style's own.
+const styleTextSize = () => (Number(form.elements.textSize.value) || 0) * UNITS[units];
+const sizeShown = (d) => (d.size === undefined ? "" : String(+(d.size / UNITS[units]).toFixed(units === "in" ? 4 : 3)));
+function sizeLabels() {
+  for (const e of document.querySelectorAll(".sizeUnit")) e.textContent = units === "in" ? "in" : "mm";
+  for (const e of document.querySelectorAll(".sizeIn")) e.placeholder = `Style: ${+form.elements.textSize.value || ""}`;
+}
+// d with the size typed in field (empty, or the style's own: none of its own); kept in 0.5-100 mm.
+function withSize(d, field) {
+  const v = Number(field.value);
+  if (field.value.trim() === "" || !(v > 0)) { delete d.size; return d; }
+  const mm = Math.min(100, Math.max(0.5, v * UNITS[units]));
+  if (Math.abs(mm - styleTextSize()) < 1e-6) delete d.size; else d.size = +mm.toFixed(6);
+  return d;
+}
 let placeOpen = false; // the toolbar's Text… rows, for several dimensions at once
-const OWN = ["turn", "pos", "out"]; // a dimension's own text settings, over the style's
+const OWN = ["size", "turn", "pos", "out"]; // a dimension's own text settings, over the style's
 function placeToolbar() {
   const c = chosen(), gs = mode === "s" && !editing && !drag && !down?.moving ? c.map((i) => gDims.querySelector(`[data-i="${i}"]`)).filter(Boolean) : [];
   toolbar.hidden = !gs.length;
@@ -1133,7 +1149,7 @@ function placeToolbar() {
   if (round) try { const o = read(); $("selArrows").setAttribute("aria-pressed", String(ds.every((d) => arrowOutside(o, d)))); } catch { /* a bad style field */ }
   if (note) { $("selLeader").setAttribute("aria-pressed", String(ds.every((d) => !!d.p))); $("selBox").setAttribute("aria-pressed", String(ds.every((d) => !!d.box))); }
   // several: Text… sets the text's direction, place and fit for all of them; Use the style clears that
-  const texty = many && ds.some((d) => "hvag".includes(d.type));
+  const texty = many;
   $("selText").hidden = !texty;
   $("selText").setAttribute("aria-expanded", String(texty && placeOpen));
   $("selPlace").hidden = !(texty && placeOpen);
@@ -1176,6 +1192,10 @@ function changeChosen(f) {
 // Text… for several: each row's button is lit when all the dimensions it applies to have that setting.
 function showGroupPlace(ds) {
   const f = form.elements, rows = { turn: f.textTurn.value, pos: f.textPos.value };
+  sizeLabels();
+  const gs = $("groupSize"), same = ds.every((d) => d.size === ds[0].size);
+  if (document.activeElement !== gs) gs.value = same ? sizeShown(ds[0]) : "";
+  if (!same) gs.placeholder = "Mixed";
   for (const b of $("selPlace").querySelectorAll("[data-gturn], [data-gpos], [data-gout]")) {
     const key = b.dataset.gturn ? "turn" : b.dataset.gpos ? "pos" : "out", v = b.dataset.gturn ?? b.dataset.gpos ?? b.dataset.gout;
     const fits = ds.filter((d) => (key === "out" ? "hva" : "hvag").includes(d.type));
@@ -1199,7 +1219,15 @@ $("selPlace").addEventListener("click", (e) => {
 });
 $("selPlain").addEventListener("click", () => {
   changeChosen((d) => { for (const k of OWN) delete d[k]; return d; });
-  setStatus(`Text direction, place and fit follow the style again. ${KEYS.undo} undoes.`);
+  setStatus(`Text size, direction, place and fit follow the style again. ${KEYS.undo} undoes.`);
+});
+// Size for several: applied with Enter or on leaving the field
+const groupSize = $("groupSize");
+const applyGroupSize = () => { changeChosen((d) => withSize(d, groupSize)); };
+groupSize.addEventListener("change", applyGroupSize);
+groupSize.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); applyGroupSize(); }
+  e.stopPropagation(); // Delete and Backspace edit the field, not the selection
 });
 $("selEdit").addEventListener("click", () => openEditor(sel));
 // A note's leader off leaves the text where it is; back on, the arrow starts below and to the left
@@ -1230,6 +1258,7 @@ function openEditor(i, leader = null) {
   editing = leader ? { leader } : { i, orig: structuredClone(d) };
   const w = wrap.getBoundingClientRect();
   editBox.value = leader ? "" : d.txt ?? "<>";
+  editSize.value = sizeShown(d); sizeLabels();
   $("boxWrap").hidden = d.type !== "l";
   boxChk.checked = !!d.box;
   $("placeWrap").hidden = !!leader || !"hvag".includes(d.type);
@@ -1271,7 +1300,7 @@ function closeEditor(apply) {
   const ed = editing; editing = null; editor.hidden = true;
   const txt = editBox.value.replace(/\s+$/, "");
   if (ed.leader) {
-    if (apply && txt.trim()) { commit([...dims, { ...ed.leader, txt }]); setStatus("Note added."); }
+    if (apply && txt.trim()) { commit([...dims, withSize({ ...ed.leader, txt }, editSize)]); setStatus("Note added."); }
     else { renderDims(); renderOverlay(); prompt(); }
     return;
   }
@@ -1285,7 +1314,7 @@ function closeEditor(apply) {
 // The dimension being edited with the editor's text, and for a note its Box. A note keeps its text
 // when the box is emptied; a dimension goes back to its measurement.
 function editedFrom(orig, txt, ed = editing) {
-  const d = structuredClone(orig);
+  const d = withSize(structuredClone(orig), editSize);
   if (txt.trim() && txt !== "<>") d.txt = txt; else if (d.type !== "l") delete d.txt;
   if (d.type === "l") { if (boxChk.checked) d.box = true; else delete d.box; }
   if ("hvag".includes(d.type) && ed?.turn) {
@@ -1340,6 +1369,17 @@ editor.addEventListener("click", (e) => {
   renderDims(); renderOverlay(); placeEditor();
 });
 const boxChk = $("editBoxChk");
+editSize.addEventListener("input", () => {
+  if (!editing) return;
+  if (editing.leader) withSize(editing.leader, editSize);
+  else { dims[editing.i] = editedFrom(editing.orig, editBox.value); syncDims(); }
+  renderDims(); placeEditor();
+});
+editSize.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); closeEditor(true); }
+  else if (e.key === "Escape") { e.preventDefault(); closeEditor(false); }
+  e.stopPropagation();
+});
 editBox.addEventListener("input", () => {
   if (!editing) return;
   const txt = editBox.value;
@@ -1354,13 +1394,13 @@ boxChk.addEventListener("change", () => {
   renderDims();
 });
 // Clicking the editor's own controls keeps the text box focused, so the editor stays open.
-editor.addEventListener("mousedown", (e) => { if (e.target !== editBox) e.preventDefault(); });
+editor.addEventListener("mousedown", (e) => { if (e.target !== editBox && e.target !== editSize) e.preventDefault(); });
 editBox.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); closeEditor(true); }
   else if (e.key === "Escape") { e.preventDefault(); closeEditor(false); }
   e.stopPropagation();
 });
-for (const el of [editBox, boxChk]) el.addEventListener("blur", (e) => { if (!editor.contains(e.relatedTarget)) closeEditor(true); });
+for (const el of [editBox, boxChk, editSize]) el.addEventListener("blur", (e) => { if (!editor.contains(e.relatedTarget)) closeEditor(true); });
 boxChk.addEventListener("keydown", (e) => {
   if (e.key === "Enter") { e.preventDefault(); closeEditor(true); }
   else if (e.key === "Escape") { e.preventDefault(); closeEditor(false); }
