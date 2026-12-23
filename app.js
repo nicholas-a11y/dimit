@@ -423,10 +423,8 @@ function showStylePanel(open) {
   $("stylePanel").hidden = !open;
   $("styleBtn").setAttribute("aria-expanded", String(open));
   if (open && !$("sheetPanel").hidden) showSheetPanel(false);
-  // with no dimensions of your own yet, the example shows what the style looks like
-  if (open) { $("previewBox").open = !dims.length; renderPreview(); }
+  if (open) renderPreview();
 }
-$("previewBox").addEventListener("toggle", () => renderPreview());
 $("styleBtn").addEventListener("click", () => showStylePanel($("stylePanel").hidden));
 $("styleClose").addEventListener("click", () => showStylePanel(false));
 showStyle();
@@ -937,20 +935,17 @@ function pending() {
   return null;
 }
 
-// The Style panel's preview: the example part with one of each kind of dimension, in the style
-// being edited (as Rhino shows an annotation style). Never part of the page's own dimensions.
-// While the page is empty (nothing opened yet), the example is drawn large in the drawing area
-// instead, under the "drop a project" line, and the panel's own copy is left out.
+// While the page is empty (nothing opened yet) and the Style panel is open, the example part with one
+// of each kind of dimension is drawn large in the drawing area, in the style being edited (as Rhino
+// shows an annotation style). Never part of the page's own dimensions. The panel's link loads the
+// demo project itself.
 let previewPart = null;
 const PREVIEW_DIMS = JSON.stringify(JSON.parse(DEFAULTS.dims).map((d) => (d.type === "l" ? { ...d, txt: "Sand the edges" } : d)));
 function renderPreview() {
-  const box = $("previewBox"), big = $("emptyPreview"), empty = !$("empty").hidden, open = !$("stylePanel").hidden;
-  box.hidden = empty;
+  const big = $("emptyPreview"), empty = !$("empty").hidden, open = !$("stylePanel").hidden;
   big.toggleAttribute("hidden", !(empty && open)); // an SVG element has no hidden property
-  if (!(empty && open)) big.replaceChildren();
-  const pv = empty ? big : $("stylePreview");
-  if (!open || (!empty && !box.open)) return;
-  drawExample(pv, read());
+  if (!(empty && open)) { big.replaceChildren(); return; }
+  drawExample(big, read());
 }
 // The example part dimensioned with the options opts (as the form has them), into an SVG.
 function drawExample(pv, opts) {
@@ -2335,7 +2330,8 @@ function openExample() {
   setStatus("Demo project loaded. Pick a dimension type above, or click a dimension to edit it. Open your own saved project to start.");
 }
 
-$("demoLink").addEventListener("click", (e) => {
+// The demo project, from Help's link or the Style panel's (asks first if there's work to lose)
+for (const id of ["demoLink", "styleDemo"]) $(id).addEventListener("click", (e) => {
   e.preventDefault();
   const work = loaded && (dims.length || [...pageDims.values()].some((p) => p.dims.length));
   if (work && !confirm("Replace this project and its dimensions with the demo project?")) return;

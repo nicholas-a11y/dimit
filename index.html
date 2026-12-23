@@ -42,7 +42,7 @@
   .pdfSet .setHead span { font-weight: 400; color: #7b8794; }
   #empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #7b8794; font-size: 15px; pointer-events: none; }
   #emptyPreview { width: min(90%, 900px); height: 70%; }
-  #emptyPreview[hidden], .previewBox[hidden] { display: none; }
+  #emptyPreview[hidden] { display: none; }
   button { font: inherit; padding: 5px 10px; border: 1px solid #aaa; border-radius: 4px; background: #fff; cursor: pointer; }
   button.mode[aria-pressed=true], button.mode[aria-pressed=true]:hover { background: #1a6be0; color: #fff; border-color: #1a6be0; }
   #send { height: 62px; margin: 0 6px; padding: 0 16px 0 12px; border: 1px solid #1a6be0; border-radius: 10px; background: #1a6be0; color: #fff;
@@ -129,9 +129,6 @@
   .fontNote { margin: -2px 0 2px 112px; font-size: 12px; }
   .plainBtn[aria-expanded=true] { background: #eaf2fd; border-color: #1a6be0; }
   #stylePanel { gap: 8px; }
-  .previewBox summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: #3e4c59; padding: 2px 0; }
-  #stylePreview { display: block; width: 100%; height: 240px; margin-top: 6px; background: #fff; border: 1px solid #e4e7eb; border-radius: 6px; }
-  #stylePreview text { font-family: Arial, sans-serif; }
   #stylePanel .setHead { font-size: 12.5px; font-weight: 600; margin-top: 6px; }
   .styleList { display: flex; flex-direction: column; gap: 1px; }
   .styleList .grp { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #52606d; padding: 8px 8px 2px; }
@@ -310,7 +307,7 @@
     <div class="panelHead"><span data-icon="textSize"></span>Dimension style<span class="grow"></span>
       <button id="styleClose" class="iconBtn" data-icon="close" type="button" title="Close"></button>
     </div>
-    <details id="previewBox" class="previewBox"><summary>Example part</summary><svg id="stylePreview" role="img" aria-label="The example part dimensioned in this style"></svg></details>
+    <p class="hint"><a href="./#demo" id="styleDemo">Load the example part</a> to see the style on a drawing.</p>
     <div id="styleList" class="styleList" role="group" aria-label="Styles"></div>
     <div class="styleBtns">
       <button id="styleSave" type="button" title="Keep these settings as a style of your own">Save as new…</button>

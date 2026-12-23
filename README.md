@@ -82,7 +82,7 @@ The built-in styles are **ISO (decimal point)** (the page starts in it: ISO 129 
 
 **Share…** gives a link to the style in the fields (name it first): anyone who opens it sees the style on the example part and can **Add to My styles** or **Just try it**. The link holds the style's settings only, nothing from your drawing; a link to a style you already have says so. Inside LightBurn or MillMage, a link you click opens your usual browser, which keeps its own styles: copy the link and use **Add from a link…** in the panel instead. A link made by a newer Dimit adds what this one knows and says what it left out. Posted in a forum (Discourse) or a chat app, the link shows a card: the style's name, what it is, and a small picture of the example part in the style.
 
-At the top of the Style panel, **Example part** shows the example part with one of each kind of dimension in the style you're editing, and changes as you change it (as Rhino shows an annotation style). It's open while your drawing has no dimensions yet; before you open a project, the example is drawn large in the drawing area instead.
+Before you open a project, the Style panel draws the example part large in the drawing area, with one of each kind of dimension in the style you're editing, and it changes as you change the style (as Rhino shows an annotation style). **Load the example part** at the top of the panel opens the demo project, to try the style on a real drawing.
 
 **Layer**, **Arrows** and **Text** are on the style row, not in the style: they go with the project.
 
