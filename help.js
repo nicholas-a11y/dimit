@@ -5,7 +5,7 @@ import { icon } from "./icons.js";
 // Key names as the keyboard shows them: a Mac has ⌘ and Option where Windows and Linux have Ctrl
 // and Alt (the page accepts both either way). LightBurn's browser on a Mac says Macintosh too.
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
-export const KEYS = isMac ? { undo: "⌘Z", redo: "⇧⌘Z", alt: "Option ⌥" } : { undo: "Ctrl+Z", redo: "Ctrl+Y", alt: "Alt" };
+export const KEYS = isMac ? { undo: "⌘Z", redo: "⇧⌘Z", alt: "Option ⌥", ctrl: "⌘" } : { undo: "Ctrl+Z", redo: "Ctrl+Y", alt: "Alt", ctrl: "Ctrl" };
 
 // Each card: two or three short sentences. The status line at the bottom of the page says what each
 // click does as you go, and the README on GitHub has every detail.
@@ -15,7 +15,7 @@ export const STEPS = [
   { title: "Pick a tool", icons: ["h", "v", "a", "g", "d", "r", "l", "o"],
     text: "Horizontal, vertical, aligned, angle, diameter, radius, note or overall size." },
   { title: "Click points", icons: [["end", 1], ["mid", 1], ["cen", 1]],
-    text: "Clicks snap to the drawing where the red mark shows. Click a straight side to take both its ends at once." },
+    text: `Clicks snap to the drawing where the red mark shows. Click a straight side to take both its ends at once; hold ${KEYS.ctrl} for a single point on it.` },
   { title: "Follow the hints", icons: ["help"],
     text: "The line at the bottom of the page tells you what to click next. It also says what Alt, Shift and Esc do at that moment." },
   { title: "Place it", icons: ["a"],

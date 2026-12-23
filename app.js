@@ -30,7 +30,7 @@ const KEEP_KEY = "dimit.keepCoords";
 let keepCoords = lb23 && (() => { try { return localStorage.getItem(KEEP_KEY) === "1"; } catch { return false; } })();
 const SVGNS = "http://www.w3.org/2000/svg";
 const NAMES = { s: "Select", h: "Horizontal", v: "Vertical", a: "Aligned", g: "Angle", d: "Diameter", r: "Radius", l: "Note", o: "Overall size" };
-const LINEAR = ["Click a straight side (to its corners, past any rounding), or the first point.", "Click the second point.", "Click where the dimension line goes."];
+const LINEAR = [`Click a straight side (to its corners, past any rounding), or the first point (hold ${KEYS.ctrl} for a point on a side: Near, Perpendicular, Tangent).`, "Click the second point.", "Click where the dimension line goes."];
 const CHAIN = [LINEAR[0], LINEAR[1], "Click where the dimension line goes, or click another point in line (a Cross on the dashed line) to add it to the chain."];
 const PROMPTS = {
   s: ["Click a dimension to select it, or drag a window round several (Shift+click adds one, Ctrl+click adds or takes one away). Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it. Pan: right-drag or Space+drag."],
@@ -453,6 +453,7 @@ const snapOn = (() => {
   try { return { ...dflt, ...JSON.parse(localStorage.getItem(SNAP_KEY) ?? "{}") }; } catch { return dflt; }
 })();
 let shiftHeld = false;
+let ctrlHeld = false; // Ctrl (⌘ on a Mac) held: Horizontal, Vertical, Aligned take a point, never a whole side
 let sizeWhole = false; // Size: the whole object or group, not one outline (a tap of Alt steps to it)
 const sizeTarget = (p) => (drawing && p ? (sizeWhole ? nearestItem : nearestOutline)(drawing, p, tol()) : null);
 let altHeld = false; // Alt suspends the snaps while held (as in Rhino)
@@ -2058,6 +2059,7 @@ function levelTrack() {
 // Horizontal), isn't offered.
 const ON_LINE = ["near", "perp", "tan"];
 function sideUnder(p, on) {
+  if (ctrlHeld) return null; // a point on the side instead (Near, Perpendicular, Tangent)
   const kinds = on.filter((k) => !ON_LINE.includes(k));
   if (kinds.length && findSnap(drawing, p, tol(), { on: kinds, tracks: trackList().flatMap((t) => t.lines) })) return null;
   const s = sideAt(drawing, p, tol());
@@ -2217,7 +2219,7 @@ function finishWindow(e) {
   }
 }
 svg.addEventListener("pointermove", (e) => {
-  altHeld = e.altKey; shiftHeld = e.shiftKey;
+  altHeld = e.altKey; shiftHeld = e.shiftKey; ctrlHeld = e.ctrlKey || e.metaKey;
   if (drag) {
     hover = toWorld(e);
     updateSnap(hover);
@@ -2350,6 +2352,10 @@ for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => 
       renderDims(); renderOverlay();
     }
   }
+  if ((e.key === "Control" || e.key === "Meta") && ctrlHeld !== (type === "keydown")) {
+    ctrlHeld = type === "keydown";
+    if ("hva".includes(mode) && !picks.length) refreshSnap(); // the side's highlight goes, or comes back, at once
+  }
   // Alt pressed and let go with nothing in between, within half a second: a tap (held, it suspends the snaps)
   if (e.key !== "Alt") altTap = null;
   else if (type === "keydown" && !e.repeat) altTap = performance.now();
@@ -2364,7 +2370,7 @@ for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => 
 });
 document.addEventListener("pointerdown", () => { altTap = null; }, true);
 document.addEventListener("wheel", () => { altTap = null; }, true);
-window.addEventListener("blur", () => { altTap = null; shiftHeld = false; if (spaceHeld) { spaceHeld = false; svg.style.cursor = mode === "s" ? "default" : "crosshair"; } if (altHeld) { altHeld = false; refreshSnap(); } });
+window.addEventListener("blur", () => { altTap = null; shiftHeld = false; ctrlHeld = false; if (spaceHeld) { spaceHeld = false; svg.style.cursor = mode === "s" ? "default" : "crosshair"; } if (altHeld) { altHeld = false; refreshSnap(); } });
 document.addEventListener("keydown", (e) => {
   if (e.target.closest?.("input, select, textarea") || $("help").open || $("keepDlg").open || $("addStyleDlg").open) return;
   const key = e.key.toLowerCase();
