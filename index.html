@@ -182,6 +182,17 @@
   dialog#help h2 { margin: 0; font-size: 20px; }
   dialog#help a { color: #1a6be0; font-size: 13px; }
   dialog#help .panelHead { margin-bottom: 14px; }
+  dialog#addStyleDlg { width: min(640px, 94vw); border: 0; border-radius: 14px; padding: 18px 22px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.25); background: #fafafa; color: #1f2933; }
+  dialog#addStyleDlg::backdrop { background: rgba(31,41,51,.45); }
+  dialog#addStyleDlg h2 { margin: 0; font-size: 18px; }
+  #addStylePreview { display: block; width: 100%; height: 300px; margin-top: 12px; background: #fff; border: 1px solid #e3e6ea; border-radius: 8px; }
+  .addName { margin: 10px 0 0; font-size: 14px; }
+  dialog#addStyleDlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  dialog#addStyleDlg .btns .go, .shareRow .go { background: #1a6be0; border-color: #1a6be0; color: #fff; font-weight: 600; }
+  .shareRow { margin: 8px 0; padding: 10px; border: 1px solid #d8dee6; border-radius: 8px; background: #fff; }
+  .shareRow .linkRow { display: flex; gap: 6px; margin-top: 6px; }
+  .shareRow .linkRow input { flex: 1; min-width: 0; font: 12px ui-monospace, Consolas, monospace; padding: 4px 6px; }
+  .shareRow #shareClose { margin-top: 4px; }
   dialog#keepDlg { width: min(520px, 94vw); border: 0; border-radius: 14px; padding: 18px 22px 20px; box-shadow: 0 20px 60px rgba(0,0,0,.25); background: #fafafa; color: #1f2933; }
   dialog#keepDlg::backdrop { background: rgba(31,41,51,.45); }
   dialog#keepDlg h2 { margin: 0; font-size: 18px; }
@@ -302,6 +313,18 @@
       <button id="styleUpdate" type="button" hidden>Update</button>
       <button id="styleRename" type="button" hidden>Rename…</button>
       <button id="styleDelete" type="button" hidden>Delete</button>
+      <button id="styleShare" type="button" title="A link that gives this style to anyone who opens it. It holds the style's settings only, nothing from your drawing">Share…</button>
+      <button id="styleFromLink" type="button" title="Add a style someone shared: paste its link">Add from a link…</button>
+    </div>
+    <div id="shareRow" class="shareRow" hidden>
+      <label class="srow">Name<input id="shareName" maxlength="60"></label>
+      <div class="linkRow"><input id="shareLink" readonly aria-label="Style link"><button id="shareCopy" type="button" class="go">Copy link</button></div>
+      <p class="hint" id="shareHint">Anyone who opens the link can add this style to their Dimit. It holds the style's settings only, nothing from your drawing.</p>
+      <button id="shareClose" type="button">Close</button>
+    </div>
+    <div id="linkRow" class="shareRow" hidden>
+      <div class="linkRow"><input id="linkIn" placeholder="Paste a style link" aria-label="Style link to add"><button id="linkAdd" type="button" class="go">Add</button><button id="linkCancel" type="button">Cancel</button></div>
+      <p class="hint">In <span class="appName">LightBurn</span>, links you click open in your usual browser, which keeps its own styles: copy the link from there and paste it here.</p>
     </div>
     <div id="styleNameRow" class="styleNameRow" hidden>
       <input id="styleName" maxlength="60" aria-label="Style name" placeholder="Name">
@@ -377,6 +400,13 @@
   </ol>
   <p class="hint" style="margin-top: 10px">Until then, hold Shift while you click Send. You can change this later in Help.</p>
   <div class="btns"><button id="keepLater" type="button">Not now</button><button id="keepDone" class="go" type="button">I've ticked it: send</button></div>
+</dialog>
+<dialog id="addStyleDlg" aria-labelledby="addStyleTitle">
+  <div class="panelHead"><span data-icon="textSize"></span><h2 id="addStyleTitle">Add this style?</h2></div>
+  <svg id="addStylePreview" role="img" aria-label="The example part in the shared style"></svg>
+  <p class="addName"><b id="addStyleName"></b>: <span id="addStyleDesc"></span></p>
+  <p class="hint" id="addStyleNote" hidden></p>
+  <div class="btns"><button id="addStyleCancel" type="button">Cancel</button><button id="addStyleTry" type="button" title="Use it now without keeping it in My styles">Just try it</button><button id="addStyleOk" class="go" type="button">Add to My styles</button></div>
 </dialog>
 <div id="dockHint" hidden></div>
 <script type="module" src="app.js"></script>

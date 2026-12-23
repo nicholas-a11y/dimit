@@ -9,6 +9,7 @@ import { lightBurnSvgToProject, isLightBurnSvg } from "./svg.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { BUILT_IN, STYLE_KEYS, LENGTHS, AUTO_LENGTHS, autoLength, loadMine, saveMine, clean, sameStyle, allStyles, findStyle, newId } from "./styles.js";
 import { samplePartFile } from "./sample-part.js";
+import { packStyle, unpackStyle, codeIn, describeStyle } from "./share.js";
 import { makePdf, printSheet } from "./print.js";
 import { icon } from "./icons.js";
 import { renderSteps, STEP_CSS, KEYS } from "./help.js";
@@ -313,6 +314,98 @@ $("styleDelete").addEventListener("click", () => {
   if (picked === id) setPicked(null);
   showStyle();
 });
+// ---------- sharing styles ----------
+// Share… makes a link to the style in the fields; Add from a link takes one (LightBurn's and
+// MillMage's browsers keep their own styles, apart from the user's usual browser). Opening a link,
+// or adding one, shows the style on the example part and asks.
+const SHARE_BASE = /^https?:$/.test(location.protocol) ? location.origin : "https://dimit.digitools.nz";
+function nameForShare() {
+  const { active, from } = activeStyle();
+  return active?.name ?? (from ? `${from.name} (changed)` : customLabel === "Custom" ? "My style" : customLabel);
+}
+async function updateShareLink() {
+  const name = $("shareName").value.trim() || "My style";
+  $("shareLink").value = `${SHARE_BASE}/s/${await packStyle(name, clean(currentStyle()))}`;
+}
+async function showShare() {
+  endName(); $("linkRow").hidden = true;
+  $("shareRow").hidden = false; $("shareName").value = nameForShare();
+  $("shareHint").textContent = "Anyone who opens the link can add this style to their Dimit. It holds the style's settings only, nothing from your drawing.";
+  await updateShareLink();
+  $("shareLink").focus(); $("shareLink").select();
+}
+$("styleShare").addEventListener("click", showShare);
+$("shareName").addEventListener("input", updateShareLink);
+$("shareClose").addEventListener("click", () => { $("shareRow").hidden = true; });
+$("shareCopy").addEventListener("click", async () => {
+  const link = $("shareLink").value;
+  let done = false;
+  try { await navigator.clipboard.writeText(link); done = true; } catch { /* not allowed here: copy the selection */ }
+  if (!done) { $("shareLink").focus(); $("shareLink").select(); try { done = document.execCommand("copy"); } catch { done = false; } }
+  $("shareHint").textContent = done ? "Copied. Paste it in a forum post or a message." : "Couldn't copy here: the link is selected, press Ctrl+C.";
+});
+$("styleFromLink").addEventListener("click", () => {
+  $("shareRow").hidden = true; endName();
+  $("linkRow").hidden = false; $("linkIn").value = ""; $("linkIn").focus();
+});
+$("linkCancel").addEventListener("click", () => { $("linkRow").hidden = true; });
+const addFromLink = () => {
+  const code = codeIn($("linkIn").value);
+  if (!code) { setStatus("That isn't a style link: it should look like https://dimit.digitools.nz/s/…", true); $("linkIn").focus(); return; }
+  offerStyle(code);
+};
+$("linkAdd").addEventListener("click", addFromLink);
+$("linkIn").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); addFromLink(); } else if (e.key === "Escape") { e.preventDefault(); $("linkRow").hidden = true; }
+});
+// A style (lengths in mm) as the form's options: lengths in the style's units.
+function optionsFor(st) {
+  const U = UNITS[st.units] ?? 1, o = { ...read(), ...st };
+  for (const k of [...LENGTHS, ...AUTO_LENGTHS]) if (typeof st[k] === "number") o[k] = st[k] / U;
+  return o;
+}
+let offered = null; // { name, style, same }: the style the dialog asks about
+async function offerStyle(code) {
+  let got;
+  try { got = await unpackStyle(code); } catch (err) { setStatus(err.message, true); return; }
+  const same = allStyles(myStyles).find((s) => sameStyle(s.style, got.style)) ?? null;
+  offered = { ...got, same };
+  $("addStyleTitle").textContent = same ? "You have this style" : "Add this style?";
+  $("addStyleName").textContent = got.name;
+  $("addStyleDesc").textContent = describeStyle(got.style);
+  const notes = [];
+  if (same) notes.push(`It's the same as “${same.name}”, which you already have.`);
+  if (got.unknown.length || got.newer) notes.push(`It was made with a newer Dimit: ${got.unknown.length ? `${got.unknown.length} setting${got.unknown.length === 1 ? "" : "s"} it has (${got.unknown.join(", ")}) ${got.unknown.length === 1 ? "isn't" : "aren't"} here yet, and` : ""} the rest is as shared. Reload the page for the newest Dimit.`);
+  $("addStyleNote").hidden = !notes.length;
+  $("addStyleNote").textContent = notes.join(" ");
+  $("addStyleOk").textContent = same ? `Use “${same.name}”` : "Add to My styles";
+  $("addStyleTry").hidden = !!same;
+  $("addStyleDlg").showModal();
+  drawExample($("addStylePreview"), optionsFor(got.style));
+}
+const uniqueName = (name) => {
+  if (!allStyles(myStyles).some((s) => s.name === name)) return name;
+  for (let i = 2; ; i++) if (!allStyles(myStyles).some((s) => s.name === `${name} (${i})`)) return `${name} (${i})`;
+};
+$("addStyleOk").addEventListener("click", () => {
+  const o = offered;
+  $("addStyleDlg").close(); $("linkRow").hidden = true;
+  if (!o) return;
+  if (o.same) { pickStyle(o.same.id); setStatus(`Style: ${o.same.name}.`); return; }
+  const s = { id: newId(), name: uniqueName(o.name), style: o.style };
+  myStyles = [...myStyles, s]; saveMine(myStyles);
+  setPicked(s.id); applyStyle(s.style);
+  setStatus(`Added “${s.name}” to My styles, and it's the style now.`);
+});
+$("addStyleTry").addEventListener("click", () => {
+  const o = offered;
+  $("addStyleDlg").close(); $("linkRow").hidden = true;
+  if (!o) return;
+  setPicked(null); customLabel = `${o.name} (from a link)`; applyStyle(o.style);
+  setStatus(`Trying “${o.name}”: Save as new in Edit styles… keeps it.`);
+});
+$("addStyleCancel").addEventListener("click", () => $("addStyleDlg").close());
+
 function showStylePanel(open) {
   $("stylePanel").hidden = !open;
   $("styleBtn").setAttribute("aria-expanded", String(open));
@@ -844,9 +937,13 @@ function renderPreview() {
   if (!(empty && open)) big.replaceChildren();
   const pv = empty ? big : $("stylePreview");
   if (!open || (!empty && !box.open)) return;
+  drawExample(pv, read());
+}
+// The example part dimensioned with the options opts (as the form has them), into an SVG.
+function drawExample(pv, opts) {
   previewPart ??= readDrawing(samplePartFile());
   let p;
-  try { p = makeProject({ ...read(), dims: PREVIEW_DIMS, tb: JSON.stringify(TB_DEFAULTS) }); } catch { return; }
+  try { p = makeProject({ ...opts, dims: PREVIEW_DIMS, tb: JSON.stringify(TB_DEFAULTS) }); } catch { return; }
   pv.replaceChildren();
   const g = el("g", { transform: "scale(1,-1)" }, pv);
   for (const it of previewPart.items) el("path", { d: segPath(it.segs), fill: "none", stroke: colour(0), "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, g);
@@ -1809,7 +1906,7 @@ document.addEventListener("pointerdown", () => { altTap = null; }, true);
 document.addEventListener("wheel", () => { altTap = null; }, true);
 window.addEventListener("blur", () => { altTap = null; shiftHeld = false; if (altHeld) { altHeld = false; refreshSnap(); } });
 document.addEventListener("keydown", (e) => {
-  if (e.target.closest?.("input, select, textarea") || $("help").open || $("keepDlg").open) return;
+  if (e.target.closest?.("input, select, textarea") || $("help").open || $("keepDlg").open || $("addStyleDlg").open) return;
   const key = e.key.toLowerCase();
   if (e.key === "Escape") escapeStep();
   else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
@@ -2169,6 +2266,11 @@ $("demoLink").addEventListener("click", (e) => {
   $("help").close();
   openExample();
 });
+// a style link: dimit.digitools.nz/s/<code> comes here as #s=<code> (the site sends it on)
+{
+  const code = /^#s=/.test(location.hash) ? codeIn(location.hash) : null;
+  if (code) { window.history.replaceState(null, "", location.pathname + location.search); offerStyle(code); }
+}
 // help.html's link comes here as #demo
 if (location.hash === "#demo") { window.history.replaceState(null, "", location.pathname + location.search); openExample(); }
 else {
