@@ -51,9 +51,11 @@ export function makePdf(options, drawing, logo = null, { colour = false } = {}) 
   const seg = (s, m) => ({ a: at(m, ...s.a), b: at(m, ...s.b), ...(s.c0 ? { c0: at(m, ...s.c0), c1: at(m, ...s.c1) } : {}) });
 
   // tool.js shapes (groups, paths, text) -> PDF
-  const shape = (s, m) => {
+  // onLayer: called with each path's or text's layer before it's drawn (dimensions: their colour)
+  const shape = (s, m, onLayer) => {
     const t = mul(m, s.transform);
-    if (s.type === "Group") return s.children.forEach((c) => shape(c, t));
+    if (s.type === "Group") return s.children.forEach((c) => shape(c, t, onLayer));
+    onLayer?.(s.layer);
     if (s.type === "Path") {
       const v = s.vertices;
       const segs = s.segments.map((g) => ({
@@ -81,8 +83,11 @@ export function makePdf(options, drawing, logo = null, { colour = false } = {}) 
     pg.style(LINE.part).path(it.segs.filter((s) => !s.text).map((s) => seg(s, M)));
     if (text.length) pg.style(LINE.text, 0.4).path(text.map((s) => seg(s, M)));
   }
-  pg.style(LINE.dims, colour ? paperColour(o.layer) : 0);
-  for (const s of dimShapes) shape(s, M);
+  // each in its layer's colour (arrowheads and text may have layers of their own)
+  let last = null;
+  const dimLayer = (l) => { if (l !== last) pg.style(LINE.dims, colour ? paperColour(l ?? o.layer) : 0); last = l; };
+  dimLayer(o.layer);
+  for (const s of dimShapes) shape(s, M, dimLayer);
   pg.restore();
 
   // frame and title block

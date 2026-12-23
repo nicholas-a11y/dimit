@@ -7,7 +7,7 @@ import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestIt
 import { recognise } from "./recognise.js";
 import { lightBurnSvgToProject, isLightBurnSvg } from "./svg.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
-import { BUILT_IN, STYLE_KEYS, LENGTHS, loadMine, saveMine, clean, sameStyle, allStyles, findStyle, newId } from "./styles.js";
+import { BUILT_IN, STYLE_KEYS, LENGTHS, AUTO_LENGTHS, autoLength, loadMine, saveMine, clean, sameStyle, allStyles, findStyle, newId } from "./styles.js";
 import { samplePartFile } from "./sample-part.js";
 import { makePdf, printSheet } from "./print.js";
 import { icon } from "./icons.js";
@@ -45,9 +45,18 @@ const ANGLE_ARC = [ANGLE_LINES[0], "Click where the dimension goes: on the arc's
 // ---------- form ----------
 
 const layerSel = form.elements.layer;
-for (const [v, t] of [[30, "T1 (tool layer)"], [31, "T2 (tool layer)"], ...Array.from({ length: 30 }, (_, i) => [i, `C${String(i).padStart(2, "0")}`])])
-  layerSel.append(new Option(t, v));
-for (const [k, [label]] of Object.entries(ARROW_STYLES)) form.elements.arrowStyle.append(new Option(label, k));
+const LAYER_NAMES = [[30, "T1 (tool layer)"], [31, "T2 (tool layer)"], ...Array.from({ length: 30 }, (_, i) => [i, `C${String(i).padStart(2, "0")}`])];
+for (const [v, t] of LAYER_NAMES) layerSel.append(new Option(t, v));
+// arrowheads and text: the dimensions' layer, or one of their own
+for (const name of ["arrowLayer", "textLayer"]) {
+  form.elements[name].append(new Option("Same", -1), ...LAYER_NAMES.map(([v, t]) => new Option(t.replace(" (tool layer)", ""), v)));
+}
+for (const [k, [label]] of Object.entries(ARROW_STYLES)) { form.elements.arrowStyle.append(new Option(label, k)); form.elements.noteArrow.append(new Option(label, k)); }
+// The automatic text gap and landing show their length in the empty field.
+const showAutoLengths = () => {
+  const ts = Number(form.elements.textSize.value) || 0, U = UNITS[form.elements.units.value] ?? 1;
+  for (const k of AUTO_LENGTHS) form.elements[k].placeholder = `auto (${+(autoLength(k, { textSize: ts * U }) / U).toFixed(U === 1 ? 2 : 3)})`;
+};
 const showArrowPic = () => $("arrowPic").replaceChildren(icon("head-" + form.elements.arrowStyle.value, 26));
 // LightBurn lines text up by its ink, so a note's box is sized from the inked width of its text,
 // measured here in the same font.
@@ -67,8 +76,9 @@ for (const [k, v] of Object.entries({ ...DEFAULTS, ...saved, dims: DEFAULTS.dims
   const el = form.elements[k];
   if (el) el.type === "checkbox" ? (el.checked = v) : (el.value = v);
 }
+// (an empty text gap or landing stays empty: automatic)
 const read = () => Object.fromEntries([...form.elements].filter((e) => e.name).map((e) =>
-  [e.name, e.type === "checkbox" ? e.checked : e.type === "number" || e.name === "layer" ? Number(e.value) : e.value]));
+  [e.name, e.type === "checkbox" ? e.checked : AUTO_LENGTHS.includes(e.name) && e.value === "" ? "" : e.type === "number" || /^(layer|arrowLayer|textLayer)$/.test(e.name) ? Number(e.value) : e.value]));
 if (!ARROW_STYLES[form.elements.arrowStyle.value]) form.elements.arrowStyle.value = DEFAULTS.arrowStyle;
 // Units: the user's own choice once they've made one; before that, a "units=in" (or "units=mm")
 // in the user agent suffix of LightBurn's web tool entry; otherwise mm. A project file doesn't say
@@ -83,7 +93,7 @@ let units = form.elements.units.value;
 // A field the user hasn't touched since keeps its exact length, so mm -> in -> mm gives 3 again.
 const exact = {};
 function changeUnits(to) {
-  for (const name of LENGTHS) {
+  for (const name of [...LENGTHS, ...AUTO_LENGTHS]) {
     const e = form.elements[name], v = Number(e.value);
     if (e.value === "" || !Number.isFinite(v)) continue;
     const mm = exact[name]?.shown === e.value ? exact[name].mm : v * UNITS[units];
@@ -107,6 +117,7 @@ function onFormInput(e) {
     localStorage.setItem(STYLE_KEY, JSON.stringify(style));
   }
   if (e.target.name === "arrowStyle") showArrowPic();
+  if (e.target.name === "textSize" || e.target.name === "units") showAutoLengths();
   renderDims(); renderOverlay();
   if (STYLE_KEYS.includes(e.target.name)) showStyle();
 }
@@ -144,6 +155,26 @@ scalePick.addEventListener("change", () => {
   onFormInput({ target: f.scale });
 });
 showNumberFields();
+showAutoLengths();
+
+// Scale all sizes: every length of the style times k (an automatic one follows the text size).
+// The exact lengths behind the fields are scaled too, so ×2 then ×½ gives them back.
+function scaleAll(k) {
+  if (!(k > 0) || !Number.isFinite(k)) return;
+  const U = UNITS[units];
+  for (const name of [...LENGTHS, ...AUTO_LENGTHS]) {
+    const e = form.elements[name];
+    if (e.value === "" || !Number.isFinite(Number(e.value))) continue;
+    const mm = (exact[name]?.shown === e.value ? exact[name].mm : Number(e.value) * U) * k;
+    e.value = String(+(mm / U).toFixed(4));
+    exact[name] = { shown: e.value, mm };
+  }
+  onFormInput({ target: form.elements.textSize });
+  setStatus(`Every size in the style × ${+k.toFixed(4)}. Undo: scale by ${+(1 / k).toFixed(4)}.`);
+}
+for (const b of document.querySelectorAll(".scaleAll [data-k]")) b.addEventListener("click", () => scaleAll(Number(b.dataset.k)));
+$("scaleAllGo").addEventListener("click", () => scaleAll(Number($("scaleAllK").value)));
+$("scaleAllK").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); scaleAll(Number($("scaleAllK").value)); } });
 
 // ---------- named styles ----------
 // The Style list on the style row picks a whole style; the Style panel (Edit styles…) holds every
@@ -162,6 +193,10 @@ function currentStyle() {
   for (const k of LENGTHS) {
     const e = form.elements[k];
     st[k] = exact[k]?.shown === e.value ? exact[k].mm : (Number(e.value) || 0) * U;
+  }
+  for (const k of AUTO_LENGTHS) {
+    const e = form.elements[k];
+    st[k] = e.value === "" ? "" : exact[k]?.shown === e.value ? exact[k].mm : (Number(e.value) || 0) * U;
   }
   return st;
 }
@@ -541,6 +576,7 @@ function toScreen(p) {
 // Shapes and dimensions show in their layer's colour, as in LightBurn.
 const colour = (layer) => LAYER_COLOURS[layer] ?? "#999";
 const dimColour = () => colour(Number(form.elements.layer.value));
+const byLayer = (s) => colour(s.layer ?? Number(form.elements.layer.value));
 const segPath = (segs) => segs.map((s) => `M${s.a[0]} ${s.a[1]}` + (s.c0 ? `C${s.c0[0]} ${s.c0[1]} ${s.c1[0]} ${s.c1[1]} ${s.b[0]} ${s.b[1]}` : `L${s.b[0]} ${s.b[1]}`)).join("");
 
 function renderDrawing() {
@@ -559,9 +595,11 @@ function renderDrawing() {
 // tool.js shapes -> SVG (lines, Beziers, closed arrowheads, text). `hit`: add wide invisible
 // strokes so the pointer finds the dimension easily.
 const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-function drawShape(s, m, parent, stroke, width = 1, hit = false) {
+// stroke: a colour, or a function of the shape (a dimension's parts in their own layers' colours)
+function drawShape(s, m, parent, stroke0, width = 1, hit = false) {
   const t = mul(m, s.transform);
-  if (s.type === "Group") { for (const c of s.children) drawShape(c, t, parent, stroke, width, hit); return; }
+  if (s.type === "Group") { for (const c of s.children) drawShape(c, t, parent, stroke0, width, hit); return; }
+  const stroke = typeof stroke0 === "function" ? stroke0(s) : stroke0;
   if (s.type === "Path") {
     const v = s.vertices.map((p) => [t[0] * p.x + t[2] * p.y + t[4], t[1] * p.x + t[3] * p.y + t[5]]);
     const tc = (c) => [t[0] * c.x + t[2] * c.y + t[4], t[1] * c.x + t[3] * c.y + t[5]];
@@ -811,7 +849,7 @@ function renderPreview() {
   pv.replaceChildren();
   const g = el("g", { transform: "scale(1,-1)" }, pv);
   for (const it of previewPart.items) el("path", { d: segPath(it.segs), fill: "none", stroke: colour(0), "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, g);
-  for (const sh of p.shapes) drawShape(sh, [1, 0, 0, 1, 0, 0], g, dimColour());
+  for (const sh of p.shapes) drawShape(sh, [1, 0, 0, 1, 0, 0], g, byLayer);
   const b = union(previewPart.box, boxOfShapes(p.shapes)), m = 3;
   pv.setAttribute("viewBox", `${b[0] - m} ${-b[3] - m} ${b[2] - b[0] + 2 * m} ${b[3] - b[1] + 2 * m}`);
 }
@@ -825,14 +863,15 @@ function renderDims() {
   pdfHint(p.shapes.slice(0, dims.length));
   p.shapes.slice(0, dims.length).forEach((s, i) => {
     const g = el("g", { "data-i": i, class: "dim" }, gDims);
-    drawShape(s, [1, 0, 0, 1, 0, 0], g, i === sel ? "#d81b60" : dimColour(), i === hot || i === sel ? 2 : 1, mode === "s");
+    drawShape(s, [1, 0, 0, 1, 0, 0], g, i === sel ? "#d81b60" : byLayer, i === hot || i === sel ? 2 : 1, mode === "s");
   });
   $("layerSwatch").style.background = dimColour();
+  for (const k of ["arrowLayer", "textLayer"]) { const v = Number(form.elements[k].value); $(k + "Swatch").style.background = colour(v >= 0 ? v : Number(form.elements.layer.value)); }
   const pend = editing?.leader ?? pending();
   const pends = pend ? [].concat(pend) : [];
   if (pends.length) {
     const q = safeProject(pends), g = el("g", { opacity: 0.55 }, gDims);
-    if (q) for (const sh of q.shapes.slice(dims.length, dims.length + pends.length)) drawShape(sh, [1, 0, 0, 1, 0, 0], g, dimColour());
+    if (q) for (const sh of q.shapes.slice(dims.length, dims.length + pends.length)) drawShape(sh, [1, 0, 0, 1, 0, 0], g, byLayer);
   }
 }
 
@@ -1802,7 +1841,10 @@ function adoptStyle(st) {
     f[name].value = String(+(mm / U).toFixed(4));
     exact[name] = { shown: f[name].value, mm };
   };
-  length("textSize", st.textSize); length("arrow", st.arrow); length("gap", st.gap); length("extend", st.extend); length("offset", st.offset); length("centreSize", st.centreSize);
+  for (const k of LENGTHS) length(k, st[k]);
+  for (const k of AUTO_LENGTHS) if (st[k] === "") { f[k].value = ""; delete exact[k]; } else length(k, st[k]);
+  if (st.noteArrow === "" || ARROW_STYLES[st.noteArrow]) f.noteArrow.value = st.noteArrow;
+  for (const k of ["arrowLayer", "textLayer"]) if (Number.isInteger(st[k])) f[k].value = st[k];
   if (st.font) f.font.value = st.font;
   if (Number.isInteger(st.layer)) f.layer.value = st.layer;
   if (ARROW_STYLES[st.arrowStyle]) f.arrowStyle.value = st.arrowStyle;
@@ -1820,6 +1862,7 @@ function adoptStyle(st) {
   if (FITS.includes(st.fit)) f.fit.value = st.fit;
   showNumberFields();
   showArrowPic();
+  showAutoLengths();
   const { dims: _d, tb: _t, mirror: _m, ...style } = read();
   localStorage.setItem(STYLE_KEY, JSON.stringify(style));
   return styleKey() !== before;
@@ -1900,8 +1943,9 @@ async function loadFile(f) {
 // LightBurn 2.3's Send Design to Web Tool drops design.svg on the page.
 function loadSvg(text, name) {
   if (!isLightBurnSvg(text)) return setStatus(`${name}: this SVG isn't from ${appName()}'s Send Design to Web Tool. Open the .lbrn2 or .mage project instead.`, true);
-  const lay = Number(form.elements.layer.value);
-  const svg = lightBurnSvgToProject(text, { skipLayer: lay >= 30 ? lay : -1 }); // tool layers only: never the part's
+  // the dimensions' layers (arrowheads and text may have their own), tool layers only: never the part's
+  const f = form.elements, lay = Number(f.layer.value), own = (v) => (Number(v) >= 0 ? Number(v) : lay);
+  const svg = lightBurnSvgToProject(text, { skipLayer: [lay, own(f.arrowLayer.value), own(f.textLayer.value)].filter((l) => l >= 30) });
   load(svg.lbrn2, name, undefined, svg);
 }
 $("openBtn").addEventListener("click", () => $("file").click());

@@ -10,7 +10,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
 
 - **Top row:** Open and Page on the left; **Title block**, **PDF**, **Send** and **Help** on the right.
 - **Second row:** the dimension tools, **Undo** (while you're placing a dimension it takes back the last click), **Clear** (removes every dimension, after asking) and **Fit** (F).
-- **Third row: the dimension style and layer.** **Style** picks a whole style: with the list focused, **↑** and **↓** try each one on your drawing and **Esc** puts back the one you had. **Edit styles…** opens the Style panel beside the drawing: units, font, text size, decimals, the text's direction and place, the arrowhead (arrow, dot, tick, short, open, thin or thinner arrow, or none; only arrows turn to point in from outside when a dimension is too short for them), arrow size, gap to the part, line overshoot and the offset of Overall size. Changes show on the drawing at once. **Layer** sets the dimensions' layer; the part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default). The detail is under **Styles** below.
+- **Third row: the dimension style and layer.** **Style** picks a whole style: with the list focused, **↑** and **↓** try each one on your drawing and **Esc** puts back the one you had. **Edit styles…** opens the Style panel beside the drawing: units, font, text size, decimals, the text's direction and place, the arrowhead (arrow, dot, tick, short, open, thin or thinner arrow, or none; only arrows turn to point in from outside when a dimension is too short for them), arrow size, gap to the part, line overshoot and the offset of Overall size. Changes show on the drawing at once. **Layer** sets the dimensions' layer, and **Arrows** and **Text** can put arrowheads and text on layers of their own; the part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default). The detail is under **Styles** below.
 - **Help** shows the steps as picture cards. **Open in its own window** shows the same steps on a page of their own (`help.html`).
 
 1. In LightBurn, save the project. Drop the `.lbrn2` file anywhere on the tool, or click **Open**. The file's name shows in the browser tab. MillMage projects (`.mage`) open too. The page starts empty; to try it without a project, use **Click here to load a demo project** at the bottom of Help (or open the page with `#demo` at the end of its address).
@@ -78,18 +78,23 @@ Click **Title block** at the top. It turns the title block on and opens its pane
 
 ### Styles
 
-The built-in styles are **Dimit** (the default below), **ISO (decimal comma)** (text along the line and above it, `12,5`, no zeros that say nothing), **ASME (level text in the line)** (level text in a break in the line, `12.5`, no trailing zeros), **Inches** (3 decimals with no zero before the point, `.500`, as ASME writes inches), **Woodwork (fractions)** (inches to 1/16", with "), **Ticks** (architect's ticks, whole mm), **Small, for engraving** (3 mm text, dots), and **HO**, **N** and **O model plans** (scale feet and inches at 1:87.1, 1:160 and 1:48, to the inch, with ticks). Built-in styles never change: change a field and the list shows **Dimit (changed)**; **Save as new…** keeps it as a style of your own, under **My styles**, where you can rename, update or delete it. Your styles are kept in this browser. Opening a project with dimensions from this tool takes on their style; if it isn't one of the list, the list says **From this project**.
+The built-in styles are **Dimit** (the default below), **ISO (decimal comma)** (text along the line and above it, `12,5`, no zeros that say nothing), **ASME (level text in the line)** (level text in a break in the line, `12.5`, no trailing zeros), **Inches** (3 decimals with no zero before the point, `.500`, as ASME writes inches), **Woodwork (fractions)** (inches to 1/16", with "), **Ticks** (architect's ticks, whole mm), **Small, for engraving** (3 mm text, dots), **Architectural** (ticks, the dimension line running on past the extension lines, extension lines of one length clear of the drawing, feet and inches to 1/4"), and **HO**, **N** and **O model plans** (scale feet and inches at 1:87.1, 1:160 and 1:48, to the inch, with ticks). Built-in styles never change: change a field and the list shows **Dimit (changed)**; **Save as new…** keeps it as a style of your own, under **My styles**, where you can rename, update or delete it. Your styles are kept in this browser. Opening a project with dimensions from this tool takes on their style; if it isn't one of the list, the list says **From this project**.
 
 At the top of the Style panel, **Example part** shows the example part with one of each kind of dimension in the style you're editing, and changes as you change it (as Rhino shows an annotation style). It's open while your drawing has no dimensions yet; before you open a project, the example is drawn large in the drawing area instead.
 
-**Layer** is on the style row, not in the style: it goes with the project.
+**Layer**, **Arrows** and **Text** are on the style row, not in the style: they go with the project.
+
+**Scale all sizes**, at the bottom of the panel, makes every size in the style bigger or smaller at once (×½, ×¾, ×1½, ×2, or a factor you type): text, arrows, gaps, overshoot, run on, extension lines and offsets. The numbers the dimensions show don't change.
 
 | Field | What it sets | Default | Range |
 | --- | --- | --- | --- |
 | Units | mm or inches for the numbers on the dimensions and for the style's lengths (see **Units** below) | mm | |
 | Layer | The layer the dimensions (and a sent title block) go on: T1, T2 or C00–C29. The swatch shows its LightBurn colour. | T1 | |
+| Arrows | The layer the arrowheads, dots and ticks go on: **Same** (the dimensions' layer) or a layer of their own. A C layer is sent as a Fill layer, so engraving fills the arrowheads; each dimension stays one group | Same | |
+| Text | The layer the text goes on, the same way: on a Fill layer of its own it engraves filled while the lines are scored | Same | |
 | Font | Any font name. LightBurn uses it if it's installed; otherwise LightBurn's default font. The PDF always uses Helvetica. | Arial | |
 | Text size | Height of the text (the font size) | 5 mm | 0.5–100 mm |
+| Text gap | Space between the text and the dimension line (or a diameter's line inside its circle). Empty: automatic, 0.3 × the text size + 0.5 mm (the field shows it) | automatic (2 mm) | 0–50 mm |
 | Written as | Inches only: **Decimals** (`3.938`), **Fractions** (`3 15/16`) or **Feet and inches** (`24'-3 1/2"`; under a foot `0'-5"`) | Decimals | |
 | Decimals | Decimal places on lengths (decimals only) | 1 | 0–4 |
 | Angle decimals | Decimal places on angles (always decimal degrees) | 1 | 0–4 |
@@ -105,6 +110,10 @@ At the top of the Style panel, **Example part** shows the example part with one 
 | Arrow length | Length of an arrowhead (or the size of a dot or tick) | 3 mm | 0–50 mm |
 | Gap | Space between the part and the start of the extension lines | 2 mm | 0–50 mm |
 | Overshoot | How far extension lines go past the dimension line | 2 mm | 0–50 mm |
+| Run on | How far the dimension line runs on past each extension line, as architectural drawings do (usually with ticks) | 0 | 0–50 mm |
+| Ext. line length | Extension lines all this long, ending at the overshoot, so they stop clear of the drawing (architectural drawings). 0: from the gap to the part. One that would reach the part stops at the gap as usual. Read back from a project, the dimension's point is found on the part along its extension line | 0 | 0–100 mm |
+| Note arrow | The arrowhead at the end of a note's leader: **As dimensions** (the Arrowhead above) or any of the others, e.g. a dot for a note pointing at a face | as dimensions | |
+| Landing | The short level line a leader ends in, beside its text (notes, and diameters and radii outside). Empty: as long as the text is tall; 0: none, the leader ends at the text | automatic (5 mm) | 0–100 mm |
 | Overall offset | Distance of **Size** dimensions from the part; a Size dimension you've dragged keeps its place | 5 mm | 0–1000 mm |
 | Centre mark | On diameters and radii: **None**, **Cross** (a small cross at the centre), or **Cross and lines** (the cross's lines also run on across the circle and past it). Left out on a circle smaller than the cross | Cross | |
 | Mark size | How far each arm of the cross reaches from the centre | 2.5 mm | 0–100 mm |

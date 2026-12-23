@@ -57,6 +57,12 @@
   .fld input[type=number] { width: 66px; }
   .fld input#font { width: 130px; }
   .fld select#arrowStyle { width: 116px; }
+  .subLayer .lw { font-size: 12px; color: #52606d; }
+  .subLayer select { max-width: 92px; }
+  .scaleAll { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0 4px; font-size: 12.5px; color: #3e4c59; }
+  .scaleAll > span:first-child { flex: 1 0 100%; font-weight: 600; }
+  .scaleAll button { font: inherit; font-size: 12px; padding: 2px 7px; border: 1px solid #c9d1da; border-radius: 5px; background: #fff; cursor: pointer; }
+  .scaleAll input { width: 56px; font: inherit; font-size: 12px; }
   .unit { color: #7b8794; font-size: 12px; }
   .swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.25); flex: none; }
   #options { display: flex; flex-wrap: wrap; align-items: center; background: #fafafa; }
@@ -227,6 +233,8 @@
     <button id="styleBtn" class="plainBtn" type="button" aria-controls="stylePanel" aria-expanded="false" title="Change the style's units, text and arrows, and save your own styles">Edit styles…</button>
     <span class="sep short"></span>
     <label class="fld" data-icon="layer" title="Layer the dimensions go on"><span id="layerSwatch" class="swatch"></span><select id="layer" name="layer" aria-label="Layer"></select></label>
+    <label class="fld subLayer" title="Layer the arrowheads, dots and ticks go on: their own (a Fill layer fills them when engraved), or the dimensions' layer"><span class="lw">Arrows</span><span id="arrowLayerSwatch" class="swatch"></span><select id="arrowLayer" name="arrowLayer" aria-label="Arrowheads' layer"></select></label>
+    <label class="fld subLayer" title="Layer the text goes on: its own (a Fill layer engraves it filled), or the dimensions' layer"><span class="lw">Text</span><span id="textLayerSwatch" class="swatch"></span><select id="textLayer" name="textLayer" aria-label="Text's layer"></select></label>
     <textarea id="dims" name="dims" hidden></textarea>
     <input id="mirror" name="mirror" type="hidden" value="">
     <textarea id="tb" name="tb" hidden></textarea>
@@ -314,6 +322,7 @@
     <div class="setHead">Text</div>
     <label class="srow">Font<input form="options" id="font" name="font"></label>
     <label class="srow">Size<span class="withUnit"><input form="options" id="textSize" name="textSize" type="number" min="0" step="any"><span class="u"></span></span></label>
+    <label class="srow" title="Space between the text and the dimension line. Empty: 0.3 × the text size + 0.5 mm">Text gap<span class="withUnit"><input form="options" id="textGap" name="textGap" type="number" min="0" step="any" placeholder="auto"><span class="u"></span></span></label>
     <label class="srow" title="A dimension's own setting, in its text editor, overrides this">Direction<select form="options" id="textTurn" name="textTurn"><option value="aligned">Along the line</option><option value="h">Horizontal</option></select></label>
     <label class="srow" title="A dimension's own setting, in its text editor, overrides this">Place<select form="options" id="textPos" name="textPos"><option value="above">Above the line</option><option value="inline">In the line</option></select></label>
     <label class="srow" title="Text wider than the space between the extension lines: put past the end (right, or top), with the dimension line running on under it; or kept between. A dimension's own setting, in its text editor, overrides this">Too wide<select form="options" id="fit" name="fit"><option value="auto">Move it outside</option><option value="inside">Keep it between</option></select></label>
@@ -322,10 +331,21 @@
     <label class="srow" title="The arrowhead's length (the size of a dot or tick)">Arrow size<span class="withUnit"><input form="options" id="arrow" name="arrow" type="number" min="0" step="any"><span class="u"></span></span></label>
     <label class="srow" title="Gap between the part and the extension lines">Gap to part<span class="withUnit"><input form="options" id="gap" name="gap" type="number" min="0" step="any"><span class="u"></span></span></label>
     <label class="srow" title="How far extension lines go past the dimension line">Overshoot<span class="withUnit"><input form="options" id="extend" name="extend" type="number" min="0" step="any"><span class="u"></span></span></label>
+    <label class="srow" title="Lengths, sizes and angles between two lines: how far the dimension line runs on past each extension line (architectural drawings, often with ticks). 0: it stops at them">Run on<span class="withUnit"><input form="options" id="dimExtend" name="dimExtend" type="number" min="0" step="any"><span class="u"></span></span></label>
+    <label class="srow" title="Extension lines all this long, ending at the overshoot, clear of the drawing (architectural drawings). 0: from the gap to the part. One that would reach the part stops at the gap as usual">Ext. line length<span class="withUnit"><input form="options" id="extFixed" name="extFixed" type="number" min="0" step="any" placeholder="0"><span class="u"></span></span></label>
     <label class="srow" title="A cross at the centre of diameters and radii (left out on a circle smaller than the cross)">Centre mark<select form="options" id="centre" name="centre"><option value="">None</option><option value="mark">Cross</option><option value="lines">Cross and lines</option></select></label>
     <label class="srow" id="centreSizeRow" title="How far each arm of the cross reaches from the centre">Mark size<span class="withUnit"><input form="options" id="centreSize" name="centreSize" type="number" min="0" step="any"><span class="u"></span></span></label>
+    <div class="setHead">Notes and leaders</div>
+    <label class="srow" title="The arrowhead at the end of a note's leader. As dimensions: the Arrowhead above">Note arrow<select form="options" id="noteArrow" name="noteArrow"><option value="">As dimensions</option></select></label>
+    <label class="srow" title="The short level line a leader ends in, beside its text (notes, and diameters and radii outside). Empty: as long as the text is tall; 0: none">Landing<span class="withUnit"><input form="options" id="landing" name="landing" type="number" min="0" step="any" placeholder="auto"><span class="u"></span></span></label>
+    <div class="setHead">Placing</div>
     <label class="srow" title="Distance of Overall size dimensions from the part. A dimension line you drag keeps its place.">Size offset<span class="withUnit"><input form="options" id="offset" name="offset" type="number" min="0" step="any"><span class="u"></span></span></label>
     <p class="hint">Lengths in <span id="unitLabel">mm</span>, real size on the material.</p>
+    <div class="scaleAll" title="Make every size in this style bigger or smaller: text, arrows, gaps, overshoot, run on, extension lines, offsets. The numbers the dimensions show don't change">
+      <span>Scale all sizes</span>
+      <button type="button" data-k="0.5">×½</button><button type="button" data-k="0.75">×¾</button><button type="button" data-k="1.5">×1½</button><button type="button" data-k="2">×2</button>
+      <span class="withUnit">×<input id="scaleAllK" type="number" min="0.01" max="100" step="any" placeholder="1.25" aria-label="Scale all sizes by"><button type="button" id="scaleAllGo">Apply</button></span>
+    </div>
   </aside>
 </main>
 

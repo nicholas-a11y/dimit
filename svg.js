@@ -130,7 +130,7 @@ function pathShape(cmds, m, layer) {
 
 /**
  * LightBurn's SVG (Send Design to Web Tool) as .lbrn2 text.
- * `skipLayer`: shapes on this layer are left out (the page's dimension layer: earlier dimensions).
+ * `skipLayer`: shapes on this layer (or these layers) are left out (the page's dimension layers: earlier dimensions).
  * Returns { lbrn2, shapes, skippedOnLayer, unknownColour, notRead, corner }.
  */
 export function lightBurnSvgToProject(text, { skipLayer = -1 } = {}) {
@@ -139,6 +139,7 @@ export function lightBurnSvgToProject(text, { skipLayer = -1 } = {}) {
   const corner = svgCorner(root), V = viewFlip(corner);
   const out = [];
   let skippedOnLayer = 0, unknownColour = 0, notRead = 0;
+  const skip = new Set([].concat(skipLayer));
   const walk = (node, parent) => {
     const t = transformOf(node.attrs.transform);
     if (!t) { notRead++; return; }
@@ -148,7 +149,7 @@ export function lightBurnSvgToProject(text, { skipLayer = -1 } = {}) {
     const st = styleOf(node);
     let layer = layerOfStyle(st);
     if (layer < 0) { unknownColour++; layer = 0; }
-    if (layer === skipLayer) { skippedOnLayer++; return; }
+    if (skip.has(layer)) { skippedOnLayer++; return; }
     const L = mul(V, m); // element space -> the project's coordinates
     const xf = (cx, cy) => { const k = mul(L, [1, 0, 0, 1, cx, cy]); return k.map(fmt).join(" "); };
     const a = (k) => num(node.attrs[k] ?? 0) || 0;

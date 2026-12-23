@@ -103,6 +103,13 @@ export const DEFAULTS = {
   centre: "mark",   // centre mark on diameters and radii: "" none, "mark" (a cross), "lines" (and lines across)
   centreSize: 2.5,  // the cross's arm, from the centre, mm
   fit: "auto",      // text too wide for its dimension: "auto" goes outside, "inside" stays between
+  textGap: "",      // between the text and the dimension line ("": 0.3 × text size + 0.5 mm)
+  landing: "",      // the short level line a leader ends in, beside its text ("": the text size; 0: none)
+  noteArrow: "",    // a note's arrowhead: "" as the dimensions', or one of ARROW_STYLES
+  dimExtend: 0,     // linear: the dimension line runs on this far past each extension line, mm
+  extFixed: 0,      // linear: extension lines this long, back from past the dimension line, mm (0: to the part)
+  arrowLayer: -1,   // the arrowheads' layer (-1: the dimensions' layer)
+  textLayer: -1,    // the text's layer (-1: the dimensions' layer)
   font: "Arial",
   arrow: 3,         // arrowhead length, mm (the size of a dot or tick)
   arrowStyle: "arrow", // one of ARROW_STYLES
@@ -204,12 +211,17 @@ function check(o) {
   if (!CENTRES.includes(centre)) throw new Error('centre must be "", mark or lines');
   const fit = String(o.fit ?? "auto");
   if (!FITS.includes(fit)) throw new Error("fit must be auto or inside");
+  const noteArrow = String(o.noteArrow ?? "");
+  if (noteArrow && !ARROW_STYLES[noteArrow]) throw new Error(`noteArrow must be "" or one of ${Object.keys(ARROW_STYLES).join(", ")}`);
+  const sub_ = (k) => { const v = n(k, -1, 31); if (!Number.isInteger(v)) throw new Error(`${k} must be -1 (the dimensions' layer) or a layer 0-31`); return v; };
+  const arrowLayer = sub_("arrowLayer"), textLayer = sub_("textLayer");
   // a length option in the chosen units, checked and returned in mm
   const mm = (k, min, max) => {
     const v = Number(o[k]) * UNITS[units], r = (x) => +(x / UNITS[units]).toFixed(4);
     if (!Number.isFinite(v) || v < min || v > max) throw new Error(`${k} must be a number from ${r(min)} to ${r(max)} ${units}`);
     return v;
   };
+  const textSize = mm("textSize", 0.5, 100);
   // Overall size dimensions sit at the offset from the part's edge.
   const offset = mm("offset", 0, 1000);
   dims = dims.map((d) => followEdge(d, offset));
@@ -225,8 +237,10 @@ function check(o) {
   const mirror = String(o.mirror ?? "");
   if (!["", "x", "y", "xy"].includes(mirror)) throw new Error('mirror must be "", "x", "y" or "xy"');
   return {
-    layer: lay, decimals, units, scale, numbers, frac, mark, sep, zeros, angleDecimals, centre, fit, font, dims, arrowStyle, textTurn, textPos, tb, mirror,
-    textSize: mm("textSize", 0.5, 100), arrow: mm("arrow", 0, 50), gap: mm("gap", 0, 50), extend: mm("extend", 0, 50), centreSize: mm("centreSize", 0, 100),
+    layer: lay, decimals, units, scale, numbers, frac, mark, sep, zeros, angleDecimals, centre, fit, noteArrow, arrowLayer, textLayer, font, dims, arrowStyle, textTurn, textPos, tb, mirror,
+    textGap: o.textGap === "" || o.textGap == null ? 0.3 * textSize + 0.5 : mm("textGap", 0, 50),
+    landing: o.landing === "" || o.landing == null ? textSize : mm("landing", 0, 100), dimExtend: mm("dimExtend", 0, 50), extFixed: mm("extFixed", 0, 100),
+    textSize, arrow: mm("arrow", 0, 50), gap: mm("gap", 0, 50), extend: mm("extend", 0, 50), centreSize: mm("centreSize", 0, 100),
   };
 }
 
@@ -350,19 +364,24 @@ function label_(o, p, dir, str, gap, away = null) {
   const lift = below ? -gap - block : gap;
   const q = add(p, mulv(up, lift));
   return {
-    shape: text({ layer: o.layer, x: q[0], y: q[1], text: str, size: h, font: o.font, alignH: "center", alignV: "baseline", rotation: Math.abs(a) < 1e-9 ? 0 : a }),
+    shape: text({ layer: TL(o), x: q[0], y: q[1], text: str, size: h, font: o.font, alignH: "center", alignV: "baseline", rotation: Math.abs(a) < 1e-9 ? 0 : a }),
     centre: add(q, mulv(up, block / 2)),
   };
 }
 
-// Horizontal text beside the end of a shoulder line, its lines centred on it vertically.
+// The layers of the arrowheads and of the text (their own, or the dimensions').
+const AL = (o) => (o.arrowLayer >= 0 ? o.arrowLayer : o.layer), TL = (o) => (o.textLayer >= 0 ? o.textLayer : o.layer);
+// A leader: the points to its bend, then the landing (left out when it has no length).
+const leaderLine = (o, pts) => polyline({ layer: o.layer, points: len(sub(pts[pts.length - 1], pts[pts.length - 2])) < 1e-9 ? pts.slice(0, -1) : pts });
+
+// Horizontal text beside the end of a landing (o.landing long), its lines centred on it vertically.
 function sideText(o, at, side, str) {
   const h = o.textSize, n = linesOf(str).length;
-  const shoulder = add(at, [side * h, 0]);
+  const shoulder = add(at, [side * o.landing, 0]);
   const y = shoulder[1] - 0.36 * h - ((n - 1) * LINE * h) / 2;
   return {
     shoulder,
-    shape: text({ layer: o.layer, x: shoulder[0] + side * 0.5, y, text: str, size: h, font: o.font, alignH: side > 0 ? "left" : "right", alignV: "baseline" }),
+    shape: text({ layer: TL(o), x: shoulder[0] + side * 0.5, y, text: str, size: h, font: o.font, alignH: side > 0 ? "left" : "right", alignV: "baseline" }),
   };
 }
 const textWidth = (o, str) => CHAR_W * o.textSize * Math.max(...linesOf(str).map((l) => l.length));
@@ -378,7 +397,7 @@ function placedText(o, p, dir, away, str, clear, inline = false) {
   const h = o.textSize, block = CAP * h + (linesOf(str).length - 1) * LINE * h, W = textWidth(o, str);
   const C = inline ? p : add(p, mulv(away, clear + Math.abs(dot(away, ex)) * W / 2 + Math.abs(dot(away, ey)) * block / 2));
   const q = sub(C, mulv(ey, block / 2)); // LightBurn's origin: the last line's baseline, centred
-  return { shape: text({ layer: o.layer, x: q[0], y: q[1], text: str, size: h, font: o.font, alignH: "center", alignV: "baseline", rotation: Math.abs(a) < 1e-9 ? 0 : a }), centre: C, ex, ey, W, block };
+  return { shape: text({ layer: TL(o), x: q[0], y: q[1], text: str, size: h, font: o.font, alignH: "center", alignV: "baseline", rotation: Math.abs(a) < 1e-9 ? 0 : a }), centre: C, ex, ey, W, block };
 }
 // Inline text left out of a line of length L from s0 to s1: arrows go inside only if enough of the
 // line is left to show between them.
@@ -412,18 +431,18 @@ export function withTextWidth(w, fn) {
 // The arrowhead at `tip`, pointing along `dir`, in the chosen style (null for none). Arrows are
 // closed triangles (filled in the preview and the PDF); an open arrow is two lines; a dot is a
 // closed circle; a tick is a 45° slash, the same way round at both ends.
-function arrowhead(o, tip, dir) {
-  const s = o.arrowStyle, L = o.arrow;
+function arrowhead(o, tip, dir, s = o.arrowStyle) {
+  const L = o.arrow, layer = AL(o);
   if (s === "none" || L <= 0) return null;
-  if (s === "dot") return pathFrom(o.layer, arcD(tip, L / 5, 0, 2 * Math.PI) + "Z");
+  if (s === "dot") return pathFrom(layer, arcD(tip, L / 5, 0, 2 * Math.PI) + "Z");
   if (s === "tick") {
     const v = mulv(unit([dir[0] - dir[1], dir[0] + dir[1]]), L / 2);
-    return line(o, sub(tip, v), add(tip, v));
+    return polyline({ layer, points: [sub(tip, v), add(tip, v)] });
   }
   const [, len, half] = ARROW_STYLES[s];
   const b = add(tip, mulv(dir, -L * len)), side = mulv(perp(dir), L * half);
-  return s === "open" ? polyline({ layer: o.layer, points: [add(b, side), tip, sub(b, side)] })
-    : polyline({ layer: o.layer, points: [tip, add(b, side), sub(b, side)], closed: true });
+  return s === "open" ? polyline({ layer, points: [add(b, side), tip, sub(b, side)] })
+    : polyline({ layer, points: [tip, add(b, side), sub(b, side)], closed: true });
 }
 const line = (o, a, b) => polyline({ layer: o.layer, points: [a, b] });
 
@@ -459,12 +478,16 @@ function linear(o, d) {
   for (const [p, q, k] of [[d.p1, q1, 1], [d.p2, q2, 2]]) {
     if (d.skip === k) continue; // a chain's shared extension line: its neighbour draws it
     const v = sub(q, p), l = len(v);
-    if (l > o.gap + 1e-6) { const w = unit(v); shapes.push(line(o, add(p, mulv(w, o.gap)), add(q, mulv(w, o.extend)))); }
+    if (l > o.gap + 1e-6) {
+      // from the gap to the part, or (extFixed) that long back from its far end, if that's shorter
+      const w = unit(v), from = o.extFixed > 0 ? Math.max(o.gap, l + o.extend - o.extFixed) : o.gap;
+      shapes.push(line(o, add(p, mulv(w, from)), add(q, mulv(w, o.extend))));
+    }
   }
   const span = len(sub(q2, q1)), w = span > 1e-9 ? unit(sub(q2, q1)) : u;
   const mid = mulv(add(q1, q2), 0.5), str = label(d, o);
   let anchor = d.to ? add(mid, d.to) : mid;
-  const clear = 0.3 * o.textSize + 0.5;
+  const clear = o.textGap;
   // away from the part: the side of the dimension line its extension lines don't come from
   const side = dot(sub(d.at, mulv(add(d.p1, d.p2), 0.5)), n), away = mulv(n, side < 0 ? -1 : 1);
   const turn = d.turn ?? o.textTurn;
@@ -487,9 +510,12 @@ function linear(o, d) {
   // the line runs under moved text, if that is beyond an end; inline text sits in a break in it
   const s = dot(sub(t.centre, q1), w), half = halfAlong(t, w), moved = d.to || shift;
   const lo = moved ? Math.min(0, s - half) : 0, hi = moved ? Math.max(span, s + half) : span;
-  const dimLine = (from, to) => inline
-    ? brokenLine(o, add(q1, mulv(w, from)), add(q1, mulv(w, to)), w, s - half - from, s + half - from)
-    : [line(o, add(q1, mulv(w, from)), add(q1, mulv(w, to)))];
+  // (dimExtend: on past each end, as architectural drawings do)
+  const dimLine = (from0, to0) => {
+    const from = from0 - o.dimExtend, to = to0 + o.dimExtend;
+    return inline ? brokenLine(o, add(q1, mulv(w, from)), add(q1, mulv(w, to)), w, s - half - from, s + half - from)
+      : [line(o, add(q1, mulv(w, from)), add(q1, mulv(w, to)))];
+  };
   if (arrowsIn && (!inline || fitsBeside(o, span, s - half, s + half))) {
     // arrows inside, pointing out to the extension lines
     // a tick or dot at a shared joint is the neighbour's (the same mark); arrows point apart, so stay
@@ -530,19 +556,19 @@ function circular(o, d) {
     const a = d.across * Math.PI / 180, u = [Math.cos(a), Math.sin(a)];
     const from = add(d.c, mulv(u, -d.r)), to = add(d.c, mulv(u, d.r)), out = small ? Math.max(2 * o.arrow, 1) : 0;
     const t = sideText(o, d.at, d.at[0] >= d.c[0] ? 1 : -1, str);
-    shapes.push(line(o, add(from, mulv(u, -out)), add(to, mulv(u, out))), polyline({ layer: o.layer, points: [d.c, d.at, t.shoulder] }));
+    shapes.push(line(o, add(from, mulv(u, -out)), add(to, mulv(u, out))), leaderLine(o, [d.c, d.at, t.shoulder]));
     shapes.push(arrowhead(o, to, small ? mulv(u, -1) : u), arrowhead(o, from, small ? u : mulv(u, -1)), t.shape);
     return { shapes, grips: [{ key: "at", p: d.at, snap: true }] };
   }
   if (dist > d.r + 1e-6 && small) {
     const t = sideText(o, d.at, d.at[0] >= d.c[0] ? 1 : -1, str);
-    shapes.push(polyline({ layer: o.layer, points: [edge, d.at, t.shoulder] }), arrowhead(o, edge, mulv(w, -1)), t.shape);
+    shapes.push(leaderLine(o, [edge, d.at, t.shoulder]), arrowhead(o, edge, mulv(w, -1)), t.shape);
   } else if (dist > d.r + 1e-6) {
     // outside: a leader from the edge (diameter: from the far edge, through the centre) out to `at`,
     // then a short horizontal shoulder with the text beside it
     const from = d.type === "d" ? add(d.c, mulv(w, -d.r)) : d.c;
     const t = sideText(o, d.at, d.at[0] >= d.c[0] ? 1 : -1, str);
-    shapes.push(polyline({ layer: o.layer, points: [from, d.at, t.shoulder] }));
+    shapes.push(leaderLine(o, [from, d.at, t.shoulder]));
     shapes.push(arrowhead(o, edge, w));
     if (d.type === "d") shapes.push(arrowhead(o, add(d.c, mulv(w, -d.r)), mulv(w, -1)));
     shapes.push(t.shape);
@@ -553,7 +579,7 @@ function circular(o, d) {
     const out = small ? Math.max(2 * o.arrow, 1) : 0;
     shapes.push(line(o, d.type === "d" ? add(from, mulv(w, -out)) : from, add(edge, mulv(w, out))), arrowhead(o, edge, small ? mulv(w, -1) : w));
     if (d.type === "d") shapes.push(arrowhead(o, from, small ? w : mulv(w, -1)));
-    shapes.push(label_(o, mulv(add(from, edge), 0.5), w, str, 0.3 * o.textSize + 0.5).shape);
+    shapes.push(label_(o, mulv(add(from, edge), 0.5), w, str, o.textGap).shape);
   }
   return { shapes, grips: [{ key: "at", p: d.at, snap: true }] };
 }
@@ -577,7 +603,7 @@ function angular(o, d) {
   const am = a1 + sweep / 2, mid = polar(c, R, am), str = label(d, o);
   const anchor = d.to ? add(mid, d.to) : mid;
   const ra = Math.atan2(anchor[1] - c[1], anchor[0] - c[0]), radial = [Math.cos(ra), Math.sin(ra)];
-  const along = [-Math.sin(ra), Math.cos(ra)], clear = 0.3 * o.textSize + 0.5;
+  const along = [-Math.sin(ra), Math.cos(ra)], clear = o.textGap;
   const turn = d.turn ?? o.textTurn;
   const textAt = (inline) => turn === "aligned" && !inline ? label_(o, anchor, along, str, clear, radial)
     : placedText(o, anchor, turn === "h" ? [1, 0] : turn === "perp" ? radial : along, radial, str, clear, inline);
@@ -627,13 +653,13 @@ function leader(o, d) {
   const str = label(d, o), h = o.textSize, lines = linesOf(str), n = lines.length;
   const side = d.p && d.at[0] < d.p[0] ? -1 : 1;
   const grips = [...(d.p ? [{ key: "p", p: d.p, snap: true }] : []), { key: "at", p: d.at, snap: true }];
-  const arrow = () => d.p && len(sub(d.p, d.at)) > 1e-9 ? arrowhead(o, d.p, unit(sub(d.p, d.at))) : null;
+  const arrow = () => d.p && len(sub(d.p, d.at)) > 1e-9 ? arrowhead(o, d.p, unit(sub(d.p, d.at)), o.noteArrow || o.arrowStyle) : null;
   const y = d.at[1] - 0.36 * h - ((n - 1) * LINE * h) / 2; // the last line's baseline, lines centred on at
-  const words = (x, align) => text({ layer: o.layer, x, y, text: str, size: h, font: o.font, alignH: align, alignV: "baseline" });
+  const words = (x, align) => text({ layer: TL(o), x, y, text: str, size: h, font: o.font, alignH: align, alignV: "baseline" });
   if (!d.box) {
     if (!d.p) return { shapes: [words(d.at[0], "left")], grips };
     const t = sideText(o, d.at, side, str);
-    return { shapes: [polyline({ layer: o.layer, points: [d.p, d.at, t.shoulder] }), arrow(), t.shape], grips };
+    return { shapes: [leaderLine(o, [d.p, d.at, t.shoulder]), arrow(), t.shape], grips };
   }
   const pad = PAD * h, w = Math.max(...lines.map((l) => inkWidth(o.font, h, l)));
   const top = y + (n - 1) * LINE * h + CAP * h + pad, bottom = y - DESC * h - pad;
@@ -835,6 +861,8 @@ export function makeProject(options = {}, { inProject = false } = {}) {
   const o = check({ ...DEFAULTS, ...options });
   const p = project();
   p.layers.push(layer(o.layer)); // Tool for T1/T2, Line otherwise (the writer picks); import keeps only the number
+  // arrowheads and text on layers of their own: Fill (filled when engraved), or Tool for T1/T2
+  for (const l of new Set([AL(o), TL(o)])) if (l !== o.layer) p.layers.push(layer(l, l >= 30 ? {} : { type: "Scan" }));
   const { dimShapes, sheet } = build_(o);
   p.shapes.push(...dimShapes);
   if (sheet && o.tb.send) p.shapes.push({ ...group(sheet.shapes), powerScale: 99 + SHEET_TAG / 10000 });

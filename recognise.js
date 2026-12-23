@@ -17,6 +17,7 @@
 // for each kind, which shapes come first, then the arrowheads, then the text. A group only counts
 // when drawing the dimension read from it gives the group again, shape for shape, within 0.01 mm.
 
+import { BUILT_IN } from "./styles.js";
 import { DEFAULTS, TURNS, POSITIONS, UNITS, ARROW_STYLES, FRACS, SCALES, ZEROS, textGoesOut, checkOptions, dimShapes, readTag, gapCode, value, measure, withTextWidth, followEdge, LINE, PAD } from "./tool.js";
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
@@ -84,13 +85,15 @@ function headOf(sh) {
   return null;
 }
 
-// The two ends of an open3 polyline [start, at, shoulder]: the shoulder is the horizontal one,
-// one text size long. Returns the possible [start, shoulder] pairs.
-function leaderEnds(pts, h) {
-  const [a, b, c] = pts, isShoulder = (e) => Math.abs(e[1] - b[1]) < 1e-4 && Math.abs(Math.abs(e[0] - b[0]) - h) < 1e-3;
+// A leader: [start, at, landing end] (open3), its landing level and of any length; or, with no
+// landing, just [start, at] (line2, either way round). Returns [start, at, landing length] readings.
+function leaderEnds(sh) {
+  if (sh.kind === "line2") return [[sh.pts[0], sh.pts[1], 0], [sh.pts[1], sh.pts[0], 0]];
+  if (sh.kind !== "open3") return [];
+  const [a, b, c] = sh.pts, landing = (e) => Math.abs(e[1] - b[1]) < 1e-4 && Math.abs(e[0] - b[0]) > 1e-4;
   const out = [];
-  if (isShoulder(c)) out.push([a, c]);
-  if (isShoulder(a)) out.push([c, a]);
+  if (landing(c)) out.push([a, b, Math.abs(c[0] - b[0])]);
+  if (landing(a)) out.push([c, b, Math.abs(a[0] - b[0])]);
   return out;
 }
 
@@ -132,7 +135,7 @@ function centreMarkOf(shapes) {
 // ---------- the dimension read from a group: candidates per kind ----------
 
 // pre: the shapes before the arrowheads; tips: the arrowheads' tips in drawing order.
-function linearCandidates(tag, pre, tips, S, offset) {
+function linearCandidates(tag, pre, tips, S, offset, snaps = []) {
   if (!pre.length || pre.some((p) => p.kind !== "line2")) return [];
   const [D0, D1] = pre[pre.length - 1].pts, dl = unit(sub(D1, D0));
   const exts = pre.slice(0, -1);
@@ -141,9 +144,21 @@ function linearCandidates(tag, pre, tips, S, offset) {
   const ext = exts.map(({ pts: [a, b] }) => {
     const da = len(sub(a, foot(a))), db = len(sub(b, foot(b)));
     const [E, St] = da < db ? [a, b] : [b, a]; // E: the end past the dimension line
-    const F = foot(E);
-    return { F, p: sub(St, mulv(unit(sub(E, St)), tag.gap)), extend: len(sub(E, F)) };
+    const F = foot(E), back = unit(sub(St, E));
+    // a fixed-length extension line stops short of the part: the nearest snap point further along
+    let far = null, ft = Infinity;
+    for (const q of snaps) {
+      const v = sub(q, St), t = dot(v, back);
+      if (t > tag.gap + TOL && t < ft && Math.abs(cross(v, back)) < 1e-3) { ft = t; far = q; }
+    }
+    const p = sub(St, mulv(unit(sub(E, St)), tag.gap)), atPart = snaps.some((q) => near(q, p));
+    return { F, p, far, atPart, length: len(sub(E, St)), extend: len(sub(E, F)) };
   });
+  // Only when the line doesn't start from a point of the drawing (then that is its point), and is as
+  // long as a known setting (the page's or a built-in style's): a line to a point in space, such as
+  // a rounded corner's virtual sharp, looks just the same.
+  const short = ext.filter((e) => e.far && !e.atPart);
+  const fixed = short.length ? (S.fixedLengths ?? []).find((L) => short.every((e) => Math.abs(e.length - L) < 1e-3)) ?? 0 : 0;
   const orders = [];
   if (tips.length === 2) orders.push([tips[0], tips[1]]);
   else if (ext.length === 2) orders.push([ext[0].F, ext[1].F]);
@@ -152,29 +167,41 @@ function linearCandidates(tag, pre, tips, S, offset) {
   // (a chain's shared one, `skip`): then the point is taken as far out as the other end's, and
   // recognise() swaps in the neighbour's real point.
   const ways = ext.length === 1 ? [false, true] : [false];
-  return orders.flatMap(([q1, q2]) => ways.map((skipped) => {
+  // how far the dimension line runs on past its ends (dimExtend): the page's own, none, or the
+  // shorter overshoot (moved text lengthens one side), as it is or less the run-on for arrows outside
+  const runOns = (q1, q2) => {
+    if (len(sub(q2, q1)) < 1e-9) return [undefined];
+    const w = unit(sub(q2, q1)), t0 = dot(sub(D0, q1), w), t1 = dot(sub(D1, q1), w), span = len(sub(q2, q1));
+    const over = Math.min(-Math.min(t0, t1), Math.max(t0, t1) - span), out = Math.max(2 * (S.arrow ?? S.arrowNow ?? 0), 1);
+    return [...new Set([S.dimExtendNow ?? 0, 0, ...[over, over - out].filter((x) => x > -1e-4).map((x) => Math.max(0, Math.round(x * 1e4) / 1e4))])];
+  };
+  const measured = tips.length === 2 || ext.length === 2;
+  return orders.flatMap(([q1, q2]) => (measured ? runOns(q1, q2) : [undefined]).flatMap((dimExtend) => [...(fixed ? [true] : []), false].flatMap((fix) => ways.map((skipped) => {
     const ps = [q1, q2];
     let skip;
     for (const e of ext) {
       const i = len(sub(e.F, q1)) <= len(sub(e.F, q2)) ? 0 : 1;
-      ps[i] = e.p;
-      if (skipped) ps[1 - i] = add(ps[1 - i], sub(e.p, e.F)), skip = 2 - i;
+      const p = fix && e.far && !e.atPart ? e.far : e.p;
+      ps[i] = p;
+      if (skipped) ps[1 - i] = add(ps[1 - i], sub(p, e.F)), skip = 2 - i;
     }
-    const at = mid(q1, q2), d = { type: tag.type, p1: ps[0], p2: ps[1], at, extend: ext[0]?.extend };
+    const at = mid(q1, q2), d = { type: tag.type, p1: ps[0], p2: ps[1], at, extend: ext[0]?.extend, dimExtend };
+    if (fix) d.extFixed = Math.round(fixed * 1e4) / 1e4;
+    else if (ext.some((e) => e.atPart)) d.extFixed = 0; // an extension line from the part: not fixed
     if (skip) d.skip = skip;
     if (tag.edge) { // the part is on the side of the line its extension lines start from
       const i = tag.type === "h" ? 1 : 0, from = (ps[0][i] + ps[1][i]) / 2;
       d.edge = at[i] + (from > at[i] ? offset : -offset);
     }
     return d;
-  }));
+  }))));
 }
 
 function circularCandidates(tag, pre, tips, S, circles, text, markC = null) {
   if (markC) circles = [...circles, ...[...tips, ...pre.flatMap((p) => p.pts)].map((q) => ({ c: markC, r: len(sub(q, markC)) })).filter((C) => C.r > 1e-6)];
   if (tag.across) return acrossCandidates(tag, pre, tips, circles, S);
   if (pre.length !== 1) return [];
-  const P = pre[0], out = [];
+  const P = pre[0], out = [], leaders = []; // (a single line is tried inside first)
   const one = tag.one ? { one: true } : {};
   const add_ = (c, r, at) => { if (r > 1e-6 && at) out.push({ type: tag.type, c, r, at, ...one }); };
   // the radius the text shows (Ø16.00 -> 8, at the model scale), for when the circle itself isn't
@@ -182,9 +209,10 @@ function circularCandidates(tag, pre, tips, S, circles, text, markC = null) {
   const sym = tag.type === "d" ? "Ø" : "R", at0 = text.str.indexOf(sym);
   const shown = at0 < 0 ? NaN : numberIn(text.str.slice(at0 + 1));
   const rText = Number.isFinite(shown) && shown > 0 ? shown * UNITS[tag.units] / (S.scale ?? 1) / (tag.type === "d" ? 2 : 1) : null;
-  if (P.kind === "open3") { // outside: leader to `at`, then the shoulder
-    for (const [S0] of leaderEnds(P.pts, S.textSize)) {
-      const at = P.pts[1], w = unit(sub(at, S0));
+  const lead = P.kind === "open3" || P.kind === "line2"; // (no landing: one line, like a diameter inside)
+  if (lead) { // outside: leader to `at`, then the landing
+    for (const [S0, at, landing] of leaderEnds(P)) {
+      const w = unit(sub(at, S0)), add_ = (c, r, at) => { if (r > 1e-6 && at) leaders.push({ type: tag.type, c, r, at, landing, ...one }); };
       if (tips.length === 2) add_(mid(tips[0], tips[1]), len(sub(tips[0], tips[1])) / 2, at);
       if (tips.length && tag.type === "r") add_(S0, len(sub(tips[0], S0)), at);
       if (rText) {
@@ -195,7 +223,8 @@ function circularCandidates(tag, pre, tips, S, circles, text, markC = null) {
         if (Math.abs(len(sub(S0, C.c)) - C.r) < TOL || near(S0, C.c)) add_(C.c, C.r, at);
       }
     }
-  } else if (P.kind === "line2") { // inside: across the circle (diameter) or from its centre (radius)
+  }
+  if (P.kind === "line2") { // inside: across the circle (diameter) or from its centre (radius)
     const [L0, L1] = P.pts;
     if (tag.type === "d") {
       const c = mid(L0, L1), r = tips.length === 2 ? len(sub(tips[0], tips[1])) / 2 : len(sub(L1, L0)) / 2;
@@ -208,14 +237,17 @@ function circularCandidates(tag, pre, tips, S, circles, text, markC = null) {
       }
     }
   }
-  return out;
+  return [...out, ...leaders];
 }
 
 // A diameter across the circle with its text on a leader from the centre: the dimension line, then
 // the leader (centre, `at`, shoulder). The line's angle is kept from 0 to 180 (both ends look the same).
 function acrossCandidates(tag, pre, tips, circles, S) {
-  if (pre.length !== 2 || pre[0].kind !== "line2" || pre[1].kind !== "open3") return [];
-  const [L0, L1] = pre[0].pts, c = pre[1].pts[0], at = pre[1].pts[1];
+  if (pre.length !== 2 || pre[0].kind !== "line2") return [];
+  return leaderEnds(pre[1]).flatMap(([c, at, landing]) => acrossOne(tag, pre[0], tips, circles, S, c, at, landing));
+}
+function acrossOne(tag, line, tips, circles, S, c, at, landing) {
+  const [L0, L1] = line.pts;
   const rs = [];
   if (tips.length === 2) rs.push(len(sub(tips[0], tips[1])) / 2);
   for (const C of circles) if (near(C.c, c)) rs.push(C.r);
@@ -227,7 +259,7 @@ function acrossCandidates(tag, pre, tips, circles, S) {
   if (a > 180 - 1e-9) a = 0;
   const across = Math.round(a * 1e6) / 1e6;
   // each also rounded: the file's precision can tip a circle right at the arrows' limit to the other side
-  return [...rs, ...rs.map((r) => Math.round(r * 1e4) / 1e4)].filter((r) => r > 1e-6).map((r) => ({ type: "d", c, r, at, across, ...(tag.one ? { one: true } : {}) }));
+  return [...rs, ...rs.map((r) => Math.round(r * 1e4) / 1e4)].filter((r) => r > 1e-6).map((r) => ({ type: "d", c, r, at, across, landing, ...(tag.one ? { one: true } : {}) }));
 }
 
 function angularCandidates(tag, pre, tips, S) {
@@ -296,8 +328,8 @@ function inlineCandidates(tag, pre, tips, S, offset) {
 // the text's width comes from the box (the page measured it when it was sent).
 function leaderCandidates(tag, pre, tips, S, text) {
   if (!tag.box && !tag.text) {
-    if (pre.length !== 1 || pre[0].kind !== "open3") return [];
-    return leaderEnds(pre[0].pts, S.textSize).map(([p]) => ({ type: "l", p, at: pre[0].pts[1], txt: text.str }));
+    if (pre.length !== 1) return [];
+    return leaderEnds(pre[0]).map(([p, at, landing]) => ({ type: "l", p, at, txt: text.str, landing }));
   }
   const h = S.textSize, n = text.str.split(/\r?\n/).length;
   const atY = text.m[5] + 0.36 * h + ((n - 1) * LINE * h) / 2;
@@ -322,11 +354,11 @@ const apply = (m, [x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + 
 // A drawn shape (lib model) in the form readDrawing gives a group's members.
 function asMember(s) {
   if (s.type === "Text") {
-    return { type: "Text", str: s.text, size: s.size, font: s.font ?? "", ah: ALIGN_H[s.alignH ?? "left"], av: ALIGN_V[s.alignV ?? "baseline"], m: s.transform };
+    return { type: "Text", layer: s.layer, str: s.text, size: s.size, font: s.font ?? "", ah: ALIGN_H[s.alignH ?? "left"], av: ALIGN_V[s.alignV ?? "baseline"], m: s.transform };
   }
   const t = s.transform ?? [1, 0, 0, 1, 0, 0], P = (v) => apply(t, [v.x, v.y]);
   return {
-    type: "Path",
+    type: "Path", layer: s.layer,
     segs: s.segments.map((g) => {
       const a = s.vertices[g.from], b = s.vertices[g.to], seg = { a: P(a), b: P(b) };
       if (g.kind === "bezier") { seg.c0 = P(a.c0 ?? a); seg.c1 = P(b.c1 ?? b); }
@@ -339,7 +371,7 @@ const sameSeg = (x, y) =>
     (near(x.a, y.a) && near(x.b, y.b) && (!x.c0 || (near(x.c0, y.c0) && near(x.c1, y.c1)))) ||
     (near(x.a, y.b) && near(x.b, y.a) && (!x.c0 || (near(x.c0, y.c1) && near(x.c1, y.c0)))));
 function sameMember(x, y) {
-  if (x.type !== y.type) return false;
+  if (x.type !== y.type || x.layer !== y.layer) return false;
   if (x.type === "Text") {
     return x.str === y.str && Math.abs(x.size - y.size) < 1e-3 && x.font.toLowerCase() === y.font.toLowerCase() && x.ah === y.ah && x.av === y.av
       && x.m.slice(0, 4).every((v, i) => Math.abs(v - y.m[i]) < 1e-4) && near(x.m.slice(4), y.m.slice(4));
@@ -462,6 +494,10 @@ function sharedEnds(dims) {
   for (const d of lin) delete d.skip;
 }
 
+// the length settings, kept in mm while reading
+const GAP_SET = Symbol("text gap set by a first reading");
+const LENGTHS_MM = ["textSize", "arrow", "gap", "extend", "centreSize", "textGap", "landing", "dimExtend", "extFixed"];
+
 export function recognise(drawing, options = {}) {
   const result = { dims: [], style: {}, items: new Set(), failed: 0 };
   const units0 = UNITS[options.units ?? DEFAULTS.units] ? options.units ?? DEFAULTS.units : "mm";
@@ -469,6 +505,10 @@ export function recognise(drawing, options = {}) {
   try { cur = checkOptions({ ...options, dims: "[]" }); } catch { cur = checkOptions({ dims: "[]" }); }
   const offset = Number(options.offset ?? DEFAULTS.offset) * UNITS[units0];
   const circles = drawing.items.flatMap((i) => i.circles ?? []);
+  // the drawing's snap points (not the dimensions'): where extension lines that stop short point to
+  const tagIdx = new Set((drawing.tagged ?? []).map((g) => g.index));
+  const fixedLengths = [cur.extFixed, ...BUILT_IN.map((b) => b.style.extFixed ?? 0)].filter((L) => L > 0);
+  const snapPts = drawing.items.filter((i) => !tagIdx.has(i.index)).flatMap((i) => (i.snaps ?? []).map((q) => q.p));
 
   // Number formats: each length lists every format and scale that makes its text (2 1/2" is the
   // same at 1/8" and 1/16"); the one that fits the most lengths becomes the style, the page's own
@@ -495,6 +535,13 @@ export function recognise(drawing, options = {}) {
   };
   const prefer = () => ({ ...cur, ...result.style, ...(numberStyle() ?? {}) });
   const kept = [], retry = [];
+  // text gap votes: gap -> dimensions whose text sits at it; and those that show the page's own
+  const votes = new Map();
+  let gapVote = null, gapAgree = 0;
+  const vote = (found) => {
+    if (found && found.gapShows && !found.d.to) gapAgree++;
+    else if (gapVote !== null && (!found || found.d.to)) { const k = +gapVote.toFixed(6); votes.set(k, (votes.get(k) ?? 0) + 1); }
+  };
   const keep = (g, tag, found) => {
     const { fmts, ...S } = found.S;
     kept.push([g.index, found.d]); result.items.add(g.index);
@@ -513,15 +560,28 @@ export function recognise(drawing, options = {}) {
     // kinds without extension lines carry no gap (it doesn't show): draw with the page's own
     if (tag.gap === undefined) tag.gap = cur.gap, tag.noGap = true;
     else if (gapCode(cur.gap) === gapCode(tag.gap)) tag.gap = cur.gap;
+    gapVote = null;
     const found = readOne(g, tag);
     if (found) keep(g, tag, found);
     else retry.push([g, tag]);
+    vote(found);
   }
   // A dimension read before the others showed the scale (a radius whose circle isn't in the
   // drawing is measured from its text) gets a second try with it.
   for (const [g, tag] of retry) {
     const found = numberStyle() && readOne(g, tag);
     if (found) keep(g, tag, found); else result.failed++;
+  }
+  // Another text gap: read everything again with it, when more dimensions show it than show the
+  // page's own, and either two or more do or one does and couldn't be read otherwise (a single moved
+  // text is just that).
+  if (!options[GAP_SET]) {
+    let best = null;
+    for (const [g, n] of votes) if (!best || n > best[1]) best = [g, n];
+    if (best && best[1] > gapAgree && (best[1] >= 2 || result.failed > 0)) {
+      const again = recognise(drawing, { ...options, textGap: best[0] / UNITS[units0], [GAP_SET]: true });
+      if (again.dims.length >= result.dims.length) { again.style.textGap = best[0]; tidyStyleOf(again.style, cur); return again; }
+    }
   }
   result.dims = kept.sort((a, b) => a[0] - b[0]).map(([, d]) => d);
   const nf = numberStyle();
@@ -550,7 +610,13 @@ export function recognise(drawing, options = {}) {
   }
   fitStyle();
   sharedEnds(result.dims);
+  tidyStyle();
   return result;
+
+  // Settings that follow others: a text gap of 0.3 × the text size + 0.5 and a landing as long as
+  // the text is tall are the automatic ones (""); a note's arrowhead like the dimensions' is "".
+  // A project of notes only: their arrowhead is the style's.
+  function tidyStyle() { tidyStyleOf(result.style, cur); }
 
   // Text too wide for its dimension: outside by itself (fit auto) or kept between (inside). Read
   // back, such a dimension says which: kept between is out 0, past the end auto picks is out as
@@ -561,7 +627,7 @@ export function recognise(drawing, options = {}) {
     let o;
     try {
       const st = { ...cur, ...result.style }, U = UNITS[st.units] ?? 1;
-      o = checkOptions({ ...options, ...st, dims: "[]", fit: "auto", textSize: st.textSize / U, arrow: st.arrow / U, gap: st.gap / U, extend: st.extend / U, centreSize: st.centreSize / U, offset: offset / U, scale: st.scale });
+      o = checkOptions({ ...options, ...st, dims: "[]", fit: "auto", ...Object.fromEntries(LENGTHS_MM.map((k) => [k, st[k] / U])), offset: offset / U, scale: st.scale });
     } catch { return; }
     const shapesOf = (d) => { try { return JSON.stringify(dimShapes(o, d)); } catch { return null; } };
     const plain = (d) => { const { out: _o, ...e } = d; return e; };
@@ -575,9 +641,8 @@ export function recognise(drawing, options = {}) {
   function readOne(g, tag) {
     const ms = g.members, text = ms[ms.length - 1];
     if (!text || text.type !== "Text" || ms.slice(0, -1).some((m) => m.type !== "Path")) return null;
-    const layer = text.layer;
-    if (ms.some((m) => m.layer !== layer)) return null;
-    const all = ms.slice(0, -1).map(shapeOf);
+    // the lines on the dimensions' layer, the arrowheads and the text each on one layer (maybe their own)
+    const all = ms.slice(0, -1).map((m) => ({ ...shapeOf(m), layer: m.layer }));
     let frozen = null;
     const counts = tag.text ? [0] : { h: [2, 1, 0], v: [2, 1, 0], a: [2, 1, 0], d: [2, 1, 0], r: [2, 1, 0], g: [2, 0], l: [1, 0] }[tag.type];
     // a diameter or radius may start with its centre mark; without one, either the style has none
@@ -589,11 +654,19 @@ export function recognise(drawing, options = {}) {
       const heads = shapes.slice(shapes.length - k).map(headOf);
       if (heads.some((h) => !h) || heads.some((h) => h.style !== heads[0]?.style || Math.abs(h.L - heads[0].L) > 1e-3)) continue;
       const pre = shapes.slice(0, shapes.length - k), tips = heads.map((h) => h.tip);
-      const S = { units: tag.units, gap: tag.gap, textSize: text.size, font: text.font, layer, arrowStyle: k ? heads[0].style : "none", arrow: k ? heads[0].L : undefined, centre: mk.centre, centreSize: mk.size };
+      const lines = [...all.slice(0, mk.n), ...pre], layer = lines[0]?.layer, hl = shapes[shapes.length - 1]?.layer;
+      if (lines.some((x) => x.layer !== layer) || shapes.slice(shapes.length - k).some((x) => x.layer !== hl)) continue;
+      const own = (l) => (l === (layer ?? prefer().layer) ? -1 : l);
+      // a note's arrowhead is its own setting (noteArrow); a text-only note has none
+      const note = tag.type === "l", head = k ? heads[0].style : "none";
+      const S = {
+        units: tag.units, gap: tag.gap, textSize: text.size, font: text.font, layer, arrowStyle: note ? undefined : head, noteArrow: note && !tag.text ? head : undefined,
+        arrow: k ? heads[0].L : undefined, centre: mk.centre, centreSize: mk.size, arrowLayer: k ? own(hl) : undefined, textLayer: own(text.layer),
+      };
       const cands = tag.type === "l" ? leaderCandidates(tag, pre, tips, S, text)
         : tag.type === "g" ? angularCandidates(tag, pre, tips, S)
         : tag.type === "d" || tag.type === "r" ? circularCandidates(tag, pre, tips, { ...S, arrowNow: cur.arrow, scale: numberStyle()?.scale ?? cur.scale }, circles, text, mk.c)
-        : linearCandidates(tag, pre, tips, S, offset);
+        : linearCandidates(tag, pre, tips, { ...S, arrowNow: cur.arrow, dimExtendNow: cur.dimExtend, fixedLengths }, offset, snapPts);
       // the text can be turned and inline: try each (the page's own style first, as some look
       // alike), preferring one that needs no move (`to`)
       const hvag = "hvag".includes(tag.type);
@@ -629,19 +702,21 @@ export function recognise(drawing, options = {}) {
   // Draw candidate d with the style read so far (the current options where the group doesn't
   // show a value), placing its text where the file has it, and compare with the group.
   function tryOne(cand, S0, text, members) {
-    const { extend, inkW, ...d0 } = cand;
+    const { extend, inkW, landing, dimExtend, extFixed, ...d0 } = cand;
     const U = UNITS[S0.units];
     // lengths as the form shows them: 4 decimals in the dimension's units (read from the drawing,
     // they carry rounding that could tip "room for the arrows inside" the other way)
     const round = (v) => v === undefined ? undefined : Math.round((v / U) * 1e4) / 1e4 * U;
     const S = { ...S0, arrow: round(S0.arrow), extend: round(extend), centreSize: round(S0.centreSize) };
     const P = prefer(), t = textOf(d0, text.str, S.units, P);
-    const d = { ...d0 };
+    let d = { ...d0 };
     if (t.txt !== undefined) d.txt = t.txt;
-    let o; // a candidate whose lengths are out of range isn't the one
+    let o, args; // a candidate whose lengths are out of range isn't the one
     try {
-      o = checkOptions({
-        ...options, dims: "[]", units: S.units, layer: S.layer, font: S.font, arrowStyle: S.arrowStyle,
+      o = checkOptions(args = {
+        ...options, dims: "[]", units: S.units, layer: S.layer ?? P.layer, font: S.font, arrowStyle: S.arrowStyle ?? P.arrowStyle, noteArrow: S.noteArrow ?? P.noteArrow,
+        arrowLayer: S.arrowLayer ?? P.arrowLayer, textLayer: S.textLayer ?? P.textLayer,
+        textGap: P.textGap / U, landing: (landing ?? P.landing) / U, dimExtend: (dimExtend ?? P.dimExtend) / U, extFixed: (extFixed ?? P.extFixed) / U,
         decimals: t.decimals ?? P.decimals, scale: t.scale ?? P.scale,
         numbers: S.units === "in" ? t.numbers ?? P.numbers : "decimal", frac: t.frac ?? P.frac, mark: t.mark ?? P.mark,
         sep: t.sep ?? P.sep, zeros: t.zeros ?? P.zeros, angleDecimals: t.angleDecimals ?? P.angleDecimals,
@@ -651,9 +726,13 @@ export function recognise(drawing, options = {}) {
       });
     } catch { return null; }
     Object.assign(d, followEdge(d, offset));
-    let drawn;
+    const draw = (o_, d_) => inkW === undefined ? dimShapes(o_, d_) : withTextWidth(inkW, () => dimShapes(o_, d_));
+    const textAt = (sh) => sh.find((x) => x.type === "Text").transform.slice(4);
+    // the text drawn with another text gap (and not moved)
+    const withGap = (g) => { const oo = checkOptions({ ...args, textGap: g / U }), base = { ...d }; delete base.to; const sh = draw(oo, base); return { oo, base, sh, p: textAt(sh) }; };
+    let drawn, gapShows = false, landingShows = landing !== undefined;
     try {
-      drawn = inkW === undefined ? dimShapes(o, d) : withTextWidth(inkW, () => dimShapes(o, d));
+      drawn = draw(o, d);
       // The text may have been dragged off its usual place (`to`): move it to where the file has it.
       // Less than the tolerance is LightBurn's rounding (it keeps coordinates as 32-bit floats), not
       // a drag: a `to`, however small, would run the dimension line on under wide text.
@@ -667,9 +746,35 @@ export function recognise(drawing, options = {}) {
         }
         if (d.to && len(d.to) < TOL / 2) { delete d.to; drawn = dimShapes(o, d); }
       }
+      // Text off its place along the way the text gap moves it (moved by hand, or drawn with another
+      // gap): a vote for that gap (see recognise's end), if the whole group then draws the same.
+      if (d.type !== "l") {
+        const A = withGap(o.textGap), B = withGap(o.textGap + 1), v = sub(B.p, A.p);
+        gapShows = len(v) > 1e-6;
+        if (landing !== undefined) landingShows = JSON.stringify(draw(checkOptions({ ...args, landing: (o.landing + 1) / U }), d)) !== JSON.stringify(drawn);
+        if (gapShows && gapVote === null && (d.to || !sameGroup(drawn.map(asMember), members))) {
+          const off = sub(text.m.slice(4), A.p);
+          if (Math.abs(cross(off, unit(v))) < 1e-3) {
+            const g = Math.round((o.textGap + dot(off, v) / dot(v, v)) / U * 1e4) / 1e4 * U;
+            const C = g >= 0 && g <= 50 ? withGap(g) : null;
+            if (C && sameGroup(C.sh.map(asMember), members)) gapVote = g;
+          }
+        }
+      }
     } catch { return null; }
     if (!sameGroup(drawn.map(asMember), members)) return null;
     // a centre mark's size only says something when the mark is drawn
-    return { d, S: { ...S, centreSize: S.centre ? S.centreSize : undefined, decimals: t.decimals, scale: t.scale, numbers: t.numbers, frac: t.frac, mark: t.mark, sep: t.sep, zeros: t.zeros, angleDecimals: t.angleDecimals, angleAll: t.angleAll, fmts: t.all } };
+    return { d, gapShows, S: { ...S, textGap: gapShows && !d.to ? o.textGap : undefined, landing: landingShows ? landing : undefined, dimExtend, extFixed, centreSize: S.centre ? S.centreSize : undefined, decimals: t.decimals, scale: t.scale, numbers: t.numbers, frac: t.frac, mark: t.mark, sep: t.sep, zeros: t.zeros, angleDecimals: t.angleDecimals, angleAll: t.angleAll, fmts: t.all } };
   }
+}
+
+// Settings that follow others: a text gap of 0.3 × the text size + 0.5 and a landing as long as
+// the text is tall are the automatic ones (""); a note's arrowhead like the dimensions' is "".
+// A project of notes only: their arrowhead is the style's.
+function tidyStyleOf(st, cur) {
+  const ts = st.textSize ?? cur.textSize;
+  if (typeof st.textGap === "number" && Math.abs(st.textGap - (0.3 * ts + 0.5)) < 1e-3) st.textGap = "";
+  if (typeof st.landing === "number" && Math.abs(st.landing - ts) < 1e-3) st.landing = "";
+  if (st.noteArrow !== undefined && st.arrowStyle === undefined) { st.arrowStyle = st.noteArrow; st.noteArrow = ""; }
+  if (st.noteArrow !== undefined && st.noteArrow === st.arrowStyle) st.noteArrow = "";
 }
