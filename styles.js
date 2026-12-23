@@ -20,18 +20,25 @@ const base = {
 
 export const BUILT_IN = [
   { id: "dimit", name: "Dimit", note: "mm, text along the line", style: base },
-  // ISO 129: text along the line, above it; decimal comma, no zeros that say nothing (12 / 12,5)
-  { id: "iso", name: "ISO (decimal comma)", note: "mm, 12,5", style: { ...base, sep: ",", zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, arrow: 3, gap: 1, extend: 2, offset: 8, centreSize: 1.5 } },
-  // ASME Y14.5: text level and in a break in the line; mm without trailing zeros (12 / 12.5)
-  { id: "asme", name: "ASME (level text in the line)", note: "mm, 12.5", style: { ...base, zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, textTurn: "h", textPos: "inline", gap: 1.5, extend: 3, offset: 10, centreSize: 1.5 } },
-  // inch decimals as ASME writes them: no zero before the point (.500)
-  { id: "inch", name: "Inches", note: "3 decimals, .500", style: { ...base, units: "in", zeros: "lead", decimals: 3, angleDecimals: 1, textSize: inch(0.2), arrow: inch(0.125), gap: inch(0.06), extend: inch(0.125), offset: inch(0.25), centreSize: inch(0.09) } },
-  { id: "wood", name: "Woodwork (fractions)", note: 'inches to 1/16"', style: { ...base, units: "in", numbers: "frac", frac: 16, mark: "sym", decimals: 0, angleDecimals: 0, textSize: inch(0.16), arrow: inch(0.1), gap: inch(0.06), extend: inch(0.08), offset: inch(0.25), centreSize: inch(0.08) } },
-  { id: "ticks", name: "Ticks", note: "architect's ticks, whole mm", style: { ...base, arrowStyle: "tick", decimals: 0, angleDecimals: 0, arrow: 2.5 } },
+  // ISO 129-1 / ISO 3098: 3.5 mm text along the line, just above it; extension lines about 8 line
+  // widths past the dimension line (2 mm); decimal comma, no zeros that say nothing (12 / 12,5)
+  { id: "iso", name: "ISO (decimal comma)", note: "mm, 12,5", style: { ...base, sep: ",", zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, textGap: 1, arrow: 3, gap: 1, extend: 2, offset: 8, centreSize: 1.5 } },
+  // ASME Y14.5 / Y14.2: 3 mm text, level and in a break in the line; arrows 3:1; 1.5 mm gap,
+  // 3 mm overshoot, first line 10 mm out; mm without trailing zeros (12 / 12.5)
+  { id: "asme", name: "ASME (level text in the line)", note: "mm, 12.5", style: { ...base, zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3, textTurn: "h", textPos: "inline", gap: 1.5, extend: 3, offset: 10, centreSize: 1.5 } },
+  // inch decimals as ASME writes them: no zero before the point (.500); 1/8" text and arrows,
+  // 1/16" gap, 1/8" overshoot, first line 3/8" out
+  { id: "inch", name: "Inches", note: "3 decimals, .500", style: { ...base, units: "in", zeros: "lead", decimals: 3, angleDecimals: 1, textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.09) } },
+  // shop drawings: fractions with the inch mark, the same sizes as Inches
+  { id: "wood", name: "Woodwork (fractions)", note: 'inches to 1/16"', style: { ...base, units: "in", numbers: "frac", frac: 16, mark: "sym", decimals: 0, angleDecimals: 0, textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.08) } },
+  // metric building drawings: 45° ticks (ISO 129-1 allows oblique strokes), 3.5 mm text above the
+  // line, whole mm, the dimension line run on past the extension lines
+  { id: "ticks", name: "Ticks", note: "architect's ticks, whole mm", style: { ...base, arrowStyle: "tick", decimals: 0, angleDecimals: 0, textSize: 3.5, arrow: 3, dimExtend: 2 } },
   { id: "small", name: "Small, for engraving", note: "3 mm text, dots", style: { ...base, arrowStyle: "dot", textSize: 3, arrow: 1.2, gap: 1, extend: 1, offset: 4, decimals: 0, angleDecimals: 0, centreSize: 1 } },
-  // architects' plans: ticks, the dimension line run on past the extension lines, extension lines of
-  // one length (clear of the drawing), feet and inches to 1/4"
-  { id: "arch", name: "Architectural", note: "ticks, ft-in to 1/4\"", style: { ...base, units: "in", numbers: "ftin", frac: 4, decimals: 0, angleDecimals: 0, arrowStyle: "tick", textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.06), textGap: inch(0.0625), dimExtend: inch(0.125), extFixed: inch(0.375) } },
+  // architects' plans (US National CAD Standard): 1/8" ticks and text above the line, 1/16" gap,
+  // 1/8" overshoot and run-on, extension lines of one length (clear of the drawing), feet and
+  // inches to 1/16" (the finest the standard uses; plans of whole rooms often round to 1/4")
+  { id: "arch", name: "Architectural", note: "ticks, ft-in to 1/16\"", style: { ...base, units: "in", numbers: "ftin", frac: 16, decimals: 0, angleDecimals: 0, arrowStyle: "tick", textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.06), textGap: inch(0.0625), dimExtend: inch(0.125), extFixed: inch(0.375) } },
   ...[["ho", "HO", 304.8 / 3.5, "1:87.1"], ["n", "N", 160, "1:160"], ["o", "O", 48, "1:48"]].map(([id, nm, scale, ratio]) => ({
     id, name: `${nm} model plans ${ratio}`, note: "scale feet and inches",
     style: { ...base, units: "in", numbers: "ftin", frac: 1, scale, decimals: 0, angleDecimals: 0, arrowStyle: "tick", textSize: inch(0.12), arrow: inch(0.08), gap: inch(0.04), extend: inch(0.06), offset: inch(0.2), centreSize: inch(0.06) },
