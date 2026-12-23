@@ -2106,7 +2106,10 @@ function updateSnap(p) {
   // (lowest and highest) points snap too
   const dd = drag && dims[drag.i], kind = dd ? (drag.keys?.length === 1 && ["p1", "p2"].includes(drag.keys[0]) ? dd.type : null) : mode;
   const extreme = kind === "h" ? 0 : kind === "v" ? 1 : null;
-  snap = drawing && p && picksPoint() && on.length ? findSnap(drawing, p, tol(), { on, from, extreme, tracks: [...trackList().flatMap((t) => t.lines), ...levelTrack()] }) : null;
+  // a chain (two points picked): where its dashed line crosses the drawing is always offered, Cross
+  // switched on or not, as that's how Aligned finds its next point (Alt held still turns snaps off)
+  const trackCross = "hva".includes(mode) && picks.length >= 2 && !drag && snapsActive();
+  snap = drawing && p && picksPoint() && (on.length || trackCross) ? findSnap(drawing, p, tol(), { on, from, extreme, trackCross, tracks: [...trackList().flatMap((t) => t.lines), ...levelTrack()] }) : null;
   // Angle's vertex: on an arc, its centre (not its midpoint or a point on it), unless at a corner
   if (angleByPoints() && picks.length === 1 && !drag && on.includes("cen") && !CORNER.includes(snap?.kind)) {
     const arc = nearestArc(drawing, p, tol());

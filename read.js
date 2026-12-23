@@ -573,10 +573,11 @@ export function trackLines(drawing, p) {
  *   tol   how far from p a snap may be (mm)
  *   tracks  tracking lines (from trackLines): with int on, where two of them cross, or one crosses
  *           a curve, is an "int" too; the snap then carries the lines it used as `lines`
+ *   trackCross  offer those crossings even with int off (a chain's line: its points are found there)
  * The nearest point snap within tol wins (end, mid, cen, int, perp, tan, quad, knot). If there is
  * none, hovering on a circle or arc's outline snaps to its centre (cen); failing that, near.
  */
-export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null, tracks = [], extreme = null } = {}) {
+export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null, tracks = [], extreme = null, trackCross = false } = {}) {
   on = new Set(on);
   let best = null, bestD = tol * (1 + 1e-9);
   // the first offer wins a tie (a corner that is also an arc's quadrant is reported as "end")
@@ -598,7 +599,7 @@ export function findSnap(drawing, p, tol, { on = SNAP_KINDS, from = null, tracks
         if (x && !(atEnd(segs[i], x) && atEnd(segs[j], x))) offer(x, "int");
       }
   }
-  if (on.has("int") && tracks.length) {
+  if ((on.has("int") || trackCross) && tracks.length) {
     const cross = (a, b) => { // where two lines cross
       const det = a.d[0] * b.d[1] - a.d[1] * b.d[0];
       if (Math.abs(det) < 1e-9) return null;
