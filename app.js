@@ -55,7 +55,7 @@ for (const [v, t] of LAYER_NAMES) layerSel.append(new Option(t, v));
 for (const name of ["arrowLayer", "textLayer"]) {
   form.elements[name].append(new Option("Same", -1), ...LAYER_NAMES.map(([v, t]) => new Option(t.replace(" (tool layer)", ""), v)));
 }
-for (const [k, [label]] of Object.entries(ARROW_STYLES)) { form.elements.arrowStyle.append(new Option(label, k)); form.elements.noteArrow.append(new Option(label, k)); }
+for (const [k, [label]] of Object.entries(ARROW_STYLES)) { form.elements.arrowStyle.append(new Option(label, k)); form.elements.noteArrow.append(new Option(label, k)); form.elements.roundArrow.append(new Option(label, k)); }
 // The automatic text gap and landing show their length in the empty field.
 const showAutoLengths = () => {
   const ts = Number(form.elements.textSize.value) || 0, U = UNITS[form.elements.units.value] ?? 1;
@@ -2035,7 +2035,11 @@ function baselineDims(at) {
   const base = picks[0], along = (q) => dot([q[0] - base[0], q[1] - base[1]], u);
   const others = picks.slice(1).sort((a, b) => Math.abs(along(a)) - Math.abs(along(b)));
   const f = form.elements, U = UNITS[units], h = (Number(f.textSize.value) || 0) * U, arrow = (Number(f.arrow.value) || 0) * U;
-  const step = 2 * h + 2, off0 = dot([at[0] - base[0], at[1] - base[1]], n);
+  // rows just clear of each other's text: above the line, its gap + height + half a height to spare
+  // (ASME Y14.5 asks 6 mm at least, about this for 3 mm text; AutoCAD's default is 1.5 heights);
+  // the same for text in the line (1.5 heights alone would be under ASME's minimum)
+  const gapIn = f.textGap.value.trim(), gap = gapIn === "" ? autoLength("textGap", { textSize: h }) : (Number(gapIn) || 0) * U;
+  const step = 1.5 * h + gap, off0 = dot([at[0] - base[0], at[1] - base[1]], n);
   const mid = picks.reduce((s, q) => s + dot(q, n), 0) / picks.length; // the part is this side
   const s = dot(at, n) >= mid ? 1 : -1;
   return others.map((q, k) => {
@@ -2421,6 +2425,7 @@ function adoptStyle(st) {
   for (const k of LENGTHS) length(k, st[k]);
   for (const k of AUTO_LENGTHS) if (st[k] === "") { f[k].value = ""; delete exact[k]; } else length(k, st[k]);
   if (st.noteArrow === "" || ARROW_STYLES[st.noteArrow]) f.noteArrow.value = st.noteArrow;
+  if (st.roundArrow === "" || ARROW_STYLES[st.roundArrow]) f.roundArrow.value = st.roundArrow;
   for (const k of ["arrowLayer", "textLayer"]) if (Number.isInteger(st[k])) f[k].value = st[k];
   if (st.font) { f.font.value = st.font; showFontNote(); }
   if (Number.isInteger(st.layer)) f.layer.value = st.layer;

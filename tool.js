@@ -114,6 +114,7 @@ export const DEFAULTS = {
   textGap: "",      // between the text and the dimension line ("": 0.3 × text size + 0.5 mm)
   landing: "",      // the short level line a leader ends in, beside its text ("": the text size; 0: none)
   noteArrow: "",    // a note's arrowhead: "" as the dimensions', or one of ARROW_STYLES
+  roundArrow: "",   // diameters', radii's and angles' arrowheads: "" as the dimensions' (tick styles: arrows, as drafting does)
   dimExtend: 0,     // linear: the dimension line runs on this far past each extension line, mm
   extFixed: 0,      // linear: extension lines this long, back from past the dimension line, mm (0: to the part)
   arrowLayer: -1,   // the arrowheads' layer (-1: the dimensions' layer)
@@ -225,6 +226,8 @@ function check(o) {
   if (!FITS.includes(fit)) throw new Error("fit must be auto or inside");
   const noteArrow = String(o.noteArrow ?? "");
   if (noteArrow && !ARROW_STYLES[noteArrow]) throw new Error(`noteArrow must be "" or one of ${Object.keys(ARROW_STYLES).join(", ")}`);
+  const roundArrow = String(o.roundArrow ?? "");
+  if (roundArrow && !ARROW_STYLES[roundArrow]) throw new Error(`roundArrow must be "" or one of ${Object.keys(ARROW_STYLES).join(", ")}`);
   const sub_ = (k) => { const v = n(k, -1, 31); if (!Number.isInteger(v)) throw new Error(`${k} must be -1 (the dimensions' layer) or a layer 0-31`); return v; };
   const arrowLayer = sub_("arrowLayer"), textLayer = sub_("textLayer");
   // a length option in the chosen units, checked and returned in mm
@@ -251,7 +254,7 @@ function check(o) {
   const mirror = String(o.mirror ?? "");
   if (!["", "x", "y", "xy"].includes(mirror)) throw new Error('mirror must be "", "x", "y" or "xy"');
   return {
-    layer: lay, decimals, units, scale, numbers, frac, mark, sep, zeros, angleDecimals, centre, fit, round, noteArrow, arrowLayer, textLayer, font, dims, arrowStyle, textTurn, textPos, tb, mirror,
+    layer: lay, decimals, units, scale, numbers, frac, mark, sep, zeros, angleDecimals, centre, fit, round, noteArrow, roundArrow, arrowLayer, textLayer, font, dims, arrowStyle, textTurn, textPos, tb, mirror,
     autoGap: o.textGap === "" || o.textGap == null, autoLanding: o.landing === "" || o.landing == null,
     textGap: o.textGap === "" || o.textGap == null ? 0.3 * textSize + 0.5 : mm("textGap", 0, 50),
     landing: o.landing === "" || o.landing == null ? textSize : mm("landing", 0, 100), dimExtend: mm("dimExtend", 0, 50), extFixed: mm("extFixed", 0, 100),
@@ -694,7 +697,10 @@ const KINDS = { h: linear, v: linear, a: linear, d: circular, r: circular, g: an
 // automatic text gap and landing follow it, as they follow the style's.
 const sized = (o, d) => (d.size === undefined || Math.abs(d.size - o.textSize) < 1e-9 ? o
   : { ...o, textSize: d.size, textGap: o.autoGap ? 0.3 * d.size + 0.5 : o.textGap, landing: o.autoLanding ? d.size : o.landing });
-const build = (o, d) => { const r = KINDS[d.type](sized(o, d), d); return { ...r, shapes: r.shapes.filter(Boolean) }; };
+// Diameters, radii and angles with their own arrowhead (roundArrow) are drawn with it throughout
+// (room for arrows inside, arrows outside), as the dimensions' arrowhead is for the rest.
+const kinded = (o, d) => (o.roundArrow && "drg".includes(d.type) ? { ...o, arrowStyle: o.roundArrow } : o);
+const build = (o, d) => { const r = KINDS[d.type](sized(kinded(o, d), d), d); return { ...r, shapes: r.shapes.filter(Boolean) }; };
 
 /**
  * The handles of dimension i: [{ keys, p, snap }]. Handles at the same place are merged, so that
@@ -720,7 +726,7 @@ export function textGoesOut(o, d) {
  * the circle? A small circle does, unless `one` swaps it; a big one only with `one`. */
 export function arrowOutside(options, d) {
   const o = check({ ...DEFAULTS, ...options, dims: "[]" });
-  return !roomInside(o, 2 * d.r) !== (d.one === true);
+  return !roomInside(kinded(o, { type: "d" }), 2 * d.r) !== (d.one === true);
 }
 
 /** Dimension i with handle `keys` (from grips) moved to p. Returns a new dimension. */

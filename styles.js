@@ -8,7 +8,7 @@ export const LENGTHS = ["textSize", "arrow", "gap", "extend", "offset", "centreS
 // landing (the text size)
 export const AUTO_LENGTHS = ["textGap", "landing"];
 export const autoLength = (k, st) => (k === "textGap" ? 0.3 * st.textSize + 0.5 : st.textSize);
-const OTHERS = ["units", "font", "textTurn", "textPos", "arrowStyle", "noteArrow", "sep", "zeros", "angleDecimals", "centre", "fit"];
+const OTHERS = ["units", "font", "textTurn", "textPos", "arrowStyle", "noteArrow", "roundArrow", "sep", "zeros", "angleDecimals", "centre", "fit"];
 export const STYLE_KEYS = [...OTHERS, "decimals", "round", "scale", "numbers", "frac", "mark", ...LENGTHS, ...AUTO_LENGTHS];
 
 const inch = (v) => v * 25.4;
@@ -16,7 +16,7 @@ const inch = (v) => v * 25.4;
 export const BASE = {
   units: "mm", scale: 1, numbers: "decimal", frac: 16, mark: "", sep: ".", zeros: "", font: "Arial", decimals: 1, angleDecimals: 1,
   textTurn: "aligned", textPos: "above", arrowStyle: "arrow", textSize: 5, arrow: 3, gap: 2, extend: 2, offset: 5, centre: "mark", centreSize: 2.5, fit: "auto",
-  textGap: "", landing: "", noteArrow: "", dimExtend: 0, extFixed: 0, round: 0,
+  textGap: "", landing: "", noteArrow: "", roundArrow: "", dimExtend: 0, extFixed: 0, round: 0,
 };
 
 export const BUILT_IN = [
@@ -25,28 +25,33 @@ export const BUILT_IN = [
   // part to 2 mm past the line; first line about 3 text heights out; no trailing zeros (80, 28.28,
   // 0.5). The page starts in it.
   { id: "iso-point", name: "ISO (decimal point)", note: "mm, 12.5; also AS 1100, BS 8888", style: { ...BASE, zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, textGap: 1, arrowStyle: "arrow30", arrow: 3, gap: 2, extend: 2, offset: 10, centreSize: 1.5 } },
-  // ISO 129-1 / ISO 3098: 3.5 mm text along the line, just above it; extension lines about 8 line
-  // widths past the dimension line (2 mm); 30° filled arrowheads; decimal comma, no zeros that say nothing (12 / 12,5)
-  { id: "iso", name: "ISO (decimal comma)", note: "mm, 12,5", style: { ...BASE, sep: ",", zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, textGap: 1, arrowStyle: "arrow30", arrow: 3, gap: 1, extend: 2, offset: 8, centreSize: 1.5 } },
+  // ISO 129-1 / ISO 3098: the same with a decimal comma (12 / 12,5); extension lines about 8 line
+  // widths past the dimension line (2 mm); 30° filled arrowheads
+  { id: "iso", name: "ISO (decimal comma)", note: "mm, 12,5", style: { ...BASE, sep: ",", zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, textGap: 1, arrowStyle: "arrow30", arrow: 3, gap: 2, extend: 2, offset: 10, centreSize: 1.5 } },
   // ASME Y14.5 / Y14.2: 3 mm text, level and in a break in the line; arrows 3:1; 1.5 mm gap,
   // 3 mm overshoot, first line 10 mm out; mm without trailing zeros (12 / 12.5)
   { id: "asme", name: "ASME (mm)", note: "level text in the line, 12.5", style: { ...BASE, zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3, textTurn: "h", textPos: "inline", gap: 1.5, extend: 3, offset: 10, centreSize: 1.5 } },
   // ASME Y14.5 inch drawings: level text in a break in the line, no zero before the point (.500);
   // 1/8" text and arrows, 1/16" gap, 1/8" overshoot, first line 3/8" out
-  { id: "inch", name: "ASME (inches)", note: "level text in the line, .500", style: { ...BASE, units: "in", zeros: "lead", decimals: 3, angleDecimals: 1, textTurn: "h", textPos: "inline", textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.09) } },
+  { id: "inch", name: "ASME (inches)", note: "level text in the line, .500", style: { ...BASE, units: "in", zeros: "lead", decimals: 3, angleDecimals: 1, textTurn: "h", textPos: "inline", textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.0625) } },
   // shop drawings: fractions with the inch mark, the same sizes as ASME (inches)
-  { id: "wood", name: "Woodwork (fractions)", note: 'inches to 1/16"', style: { ...BASE, units: "in", numbers: "frac", frac: 16, mark: "sym", decimals: 0, angleDecimals: 0, textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.08) } },
-  // metric building drawings: 45° ticks (ISO 129-1 allows oblique strokes), 3.5 mm text above the
-  // line, whole mm, the dimension line run on past the extension lines
-  { id: "ticks", name: "Ticks", note: "architect's ticks, whole mm", style: { ...BASE, arrowStyle: "tick", decimals: 0, angleDecimals: 0, textSize: 3.5, arrow: 3, dimExtend: 2 } },
-  { id: "small", name: "Small, for engraving", note: "3 mm text, dots", style: { ...BASE, arrowStyle: "dot", textSize: 3, arrow: 1.2, gap: 1, extend: 1, offset: 4, decimals: 0, angleDecimals: 0, centreSize: 1 } },
+  { id: "wood", name: "Woodwork (fractions)", note: 'inches to 1/16"', style: { ...BASE, units: "in", numbers: "frac", frac: 16, mark: "sym", decimals: 0, angleDecimals: 0, textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.0625) } },
+  // metric building drawings: 45° ticks (ISO 129-1 allows oblique strokes) on lengths, arrows on
+  // notes, circles and angles (as drafting does); 3.5 mm text above the line, whole mm, the
+  // dimension line run on past the extension lines; sizes as the ISO styles
+  { id: "ticks", name: "Ticks", note: "architect's ticks, whole mm", style: { ...BASE, arrowStyle: "tick", noteArrow: "arrow", roundArrow: "arrow", decimals: 0, angleDecimals: 0, textSize: 3.5, arrow: 3, gap: 2, extend: 2, offset: 10, centreSize: 1.5, dimExtend: 2 } },
+  { id: "small", name: "Small, for engraving", note: "2.5 mm text, dots", style: { ...BASE, arrowStyle: "dot", textSize: 2.5, arrow: 1.2, gap: 1, extend: 1, offset: 4, decimals: 0, angleDecimals: 0, centreSize: 1 } },
   // architects' plans (US National CAD Standard): 1/8" ticks and text above the line, 1/16" gap,
   // 1/8" overshoot and run-on, extension lines of one length (clear of the drawing), feet and
-  // inches to 1/16" (the finest the standard uses; plans of whole rooms often round to 1/4")
-  { id: "arch", name: "Architectural", note: "ticks, ft-in to 1/16\"", style: { ...BASE, units: "in", numbers: "ftin", frac: 16, decimals: 0, angleDecimals: 0, arrowStyle: "tick", textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.06), textGap: inch(0.0625), dimExtend: inch(0.125), extFixed: inch(0.375) } },
+  // inches to 1/16" (the finest the standard uses; plans of whole rooms often round to 1/4");
+  // arrows on notes, circles and angles (ticks are for lengths only)
+  { id: "arch", name: "Architectural", note: "ticks, ft-in to 1/16\"", style: { ...BASE, units: "in", numbers: "ftin", frac: 16, decimals: 0, angleDecimals: 0, arrowStyle: "tick", noteArrow: "arrow", roundArrow: "arrow", textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.0625), textGap: inch(0.0625), dimExtend: inch(0.125), extFixed: inch(0.375) } },
   ...[["ho", "HO", 304.8 / 3.5, "1:87.1"], ["n", "N", 160, "1:160"], ["o", "O", 48, "1:48"]].map(([id, nm, scale, ratio]) => ({
     id, name: `${nm} model plans ${ratio}`, note: "scale feet and inches",
-    style: { ...BASE, units: "in", numbers: "ftin", frac: 1, scale, decimals: 0, angleDecimals: 0, arrowStyle: "tick", textSize: inch(0.12), arrow: inch(0.08), gap: inch(0.04), extend: inch(0.06), offset: inch(0.2), centreSize: inch(0.06) },
+    // ticks run on 1/16" past the extension lines, arrows on notes, circles and angles (as
+    // Architectural), at plan sizes: 1/8" text; 0.08" ticks and 0.04" gap (5/64" and 1/32" need
+    // more than the 4 decimals lengths are kept to)
+    style: { ...BASE, units: "in", numbers: "ftin", frac: 1, scale, decimals: 0, angleDecimals: 0, arrowStyle: "tick", noteArrow: "arrow", roundArrow: "arrow", textSize: inch(0.125), arrow: inch(0.08), gap: inch(0.04), extend: inch(0.0625), offset: inch(0.1875), centreSize: inch(0.0625), dimExtend: inch(0.0625) },
   })),
 ];
 
@@ -85,6 +90,7 @@ export function clean(st) {
   if (st?.textPos === "above" || st?.textPos === "inline") out.textPos = st.textPos;
   if (ARROW_STYLES[st?.arrowStyle]) out.arrowStyle = st.arrowStyle;
   if (st?.noteArrow === "" || ARROW_STYLES[st?.noteArrow]) out.noteArrow = st.noteArrow;
+  if (st?.roundArrow === "" || ARROW_STYLES[st?.roundArrow]) out.roundArrow = st.roundArrow;
   for (const k of LENGTHS) if (Number.isFinite(st?.[k]) && st[k] >= 0 && st[k] <= 1000) out[k] = st[k];
   for (const k of AUTO_LENGTHS) if (st?.[k] === "" || (Number.isFinite(st?.[k]) && st[k] >= 0 && st[k] <= 100)) out[k] = st[k];
   return out;

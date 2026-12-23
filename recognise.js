@@ -708,9 +708,10 @@ export function recognise(drawing, options = {}) {
       if (lines.some((x) => x.layer !== layer) || shapes.slice(shapes.length - k).some((x) => x.layer !== hl)) continue;
       const own = (l) => (l === (layer ?? prefer().layer) ? -1 : l);
       // a note's arrowhead is its own setting (noteArrow); a text-only note has none
-      const note = tag.type === "l", head = k ? heads[0].style : "none";
+      // so is a diameter's, radius's or angle's (roundArrow)
+      const note = tag.type === "l", round = "drg".includes(tag.type), head = k ? heads[0].style : "none";
       const S = {
-        units: tag.units, gap: tag.gap, textSize: text.size, font: text.font, layer, arrowStyle: note ? undefined : head, noteArrow: note && !tag.text ? head : undefined,
+        units: tag.units, gap: tag.gap, textSize: text.size, font: text.font, layer, arrowStyle: note || round ? undefined : head, noteArrow: note && !tag.text ? head : undefined, roundArrow: round ? head : undefined,
         arrow: k ? heads[0].L : undefined, centre: mk.centre, centreSize: mk.size, arrowLayer: k ? own(hl) : undefined, textLayer: own(text.layer),
       };
       const cands = tag.type === "l" ? leaderCandidates(tag, pre, tips, S, text)
@@ -764,7 +765,7 @@ export function recognise(drawing, options = {}) {
     let o, args; // a candidate whose lengths are out of range isn't the one
     try {
       o = checkOptions(args = {
-        ...options, dims: "[]", units: S.units, layer: S.layer ?? P.layer, font: S.font, arrowStyle: S.arrowStyle ?? P.arrowStyle, noteArrow: S.noteArrow ?? P.noteArrow,
+        ...options, dims: "[]", units: S.units, layer: S.layer ?? P.layer, font: S.font, arrowStyle: S.arrowStyle ?? P.arrowStyle, noteArrow: S.noteArrow ?? P.noteArrow, roundArrow: S.roundArrow ?? P.roundArrow,
         arrowLayer: S.arrowLayer ?? P.arrowLayer, textLayer: S.textLayer ?? P.textLayer,
         textGap: autoGap ? "" : P.textGap / U, landing: (landing ?? P.landing) / U, dimExtend: (dimExtend ?? P.dimExtend) / U, extFixed: (extFixed ?? P.extFixed) / U,
         decimals: t.decimals ?? P.decimals, scale: t.scale ?? P.scale,
@@ -827,4 +828,6 @@ function tidyStyleOf(st, cur) {
   if (typeof st.landing === "number" && Math.abs(st.landing - ts) < 1e-3) st.landing = "";
   if (st.noteArrow !== undefined && st.arrowStyle === undefined) { st.arrowStyle = st.noteArrow; st.noteArrow = ""; }
   if (st.noteArrow !== undefined && st.noteArrow === st.arrowStyle) st.noteArrow = "";
+  if (st.roundArrow !== undefined && st.arrowStyle === undefined) { st.arrowStyle = st.roundArrow; st.roundArrow = ""; }
+  if (st.roundArrow !== undefined && st.roundArrow === st.arrowStyle) st.roundArrow = "";
 }
