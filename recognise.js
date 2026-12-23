@@ -165,8 +165,9 @@ function linearCandidates(tag, pre, tips, S, offset, snaps = []) {
   else orders.push([D0, D1], [D1, D0]);
   // One extension line: either that end's point is on the dimension line, or the line was left out
   // (a chain's shared one, `skip`): then the point is taken as far out as the other end's, and
-  // recognise() swaps in the neighbour's real point.
-  const ways = ext.length === 1 ? [false, true] : [false];
+  // recognise() swaps in the neighbour's real point. Or (a baseline's, `covered`) another dimension's
+  // extension line runs over it, past this one's line: the arrowhead, tick or dot stays.
+  const ways = ext.length === 1 ? [false, "skip", "covered"] : [false];
   // how far the dimension line runs on past its ends (dimExtend): the page's own, none, or the
   // shorter overshoot (moved text lengthens one side), as it is or less the run-on for arrows outside
   const runOns = (q1, q2) => {
@@ -188,7 +189,7 @@ function linearCandidates(tag, pre, tips, S, offset, snaps = []) {
     const at = mid(q1, q2), d = { type: tag.type, p1: ps[0], p2: ps[1], at, extend: ext[0]?.extend, dimExtend };
     if (fix) d.extFixed = Math.round(fixed * 1e4) / 1e4;
     else if (ext.some((e) => e.atPart)) d.extFixed = 0; // an extension line from the part: not fixed
-    if (skip) d.skip = skip;
+    if (skip) d[skipped] = skip;
     if (tag.edge) { // the part is on the side of the line its extension lines start from
       const i = tag.type === "h" ? 1 : 0, from = (ps[0][i] + ps[1][i]) / 2;
       d.edge = at[i] + (from > at[i] ? offset : -offset);
@@ -507,6 +508,24 @@ function sharedEnds(dims) {
     }
   }
   for (const d of lin) delete d.skip;
+  // a baseline's end under another dimension's extension line (read as covered, or as a point on its
+  // own dimension line, which draws the same): that line's point, from the one whose end there is
+  // drawn (the row furthest out)
+  for (const d of lin) {
+    const g = geo(d), n = [-g.u[1], g.u[0]];
+    for (const k of [1, 2]) {
+      if (!(d.covered & k) && g.off(d[`p${k}`]) > 1e-4) continue;
+      const F = g.foot(d[`p${k}`]);
+      let real;
+      lin.some((e) => e !== d && Math.abs(g.u[0] * geo(e).u[1] - g.u[1] * geo(e).u[0]) <= 1e-3 && [1, 2].some((j) => {
+        if (e.covered & j) return false;
+        const q = e[`p${j}`], mine = dot(sub(F, q), n), theirs = dot(sub(geo(e).foot(q), q), n);
+        return Math.abs(dot(sub(F, q), g.u)) < 0.01 && mine * theirs > 0 && Math.abs(theirs) > Math.abs(mine) && (real = q);
+      }));
+      if (real) d[`p${k}`] = real;
+    }
+  }
+  for (const d of lin) delete d.covered;
 }
 
 // the length settings, kept in mm while reading

@@ -35,6 +35,9 @@
 //        wide for its dimension outside, past the end on the right, or the top; "inside" keeps it).
 //   skip 1 or 2: leave out the extension line at p1 or p2 (h, v, a), and a tick or dot there: the
 //        neighbouring piece of a chain draws the one they share. Set by shareJoints, not kept.
+//   covered 1, 2 or 3 (both): leave out only the extension line at p1, p2 or both (h, v, a): a
+//        parallel dimension from the same point, further out on the same side, draws one line over
+//        it (baseline dimensions). Not with fixed-length extension lines. Set by shareJoints, not kept.
 //   turn the text's turn (h, v, a, g): "aligned" along the dimension line, "h" level, "perp" across
 //        the line (along the radius, for an angle). Absent: options.textTurn (aligned or h).
 //   pos  "above" the line (level or across text is pushed clear of it, on the side away from the
@@ -192,6 +195,7 @@ function check(o) {
     if (d.edge !== undefined && (!["h", "v"].includes(d.type) || !Number.isFinite(d.edge))) throw bad("edge must be a number, on a horizontal or vertical dimension");
     if (d.inside !== undefined && (d.inside !== true || !"hva".includes(d.type))) throw bad("inside must be true, on a linear dimension");
     if (d.skip !== undefined && (![1, 2].includes(d.skip) || !"hva".includes(d.type))) throw bad("skip must be 1 or 2, on a linear dimension");
+    if (d.covered !== undefined && (![1, 2, 3].includes(d.covered) || !"hva".includes(d.type))) throw bad("covered must be 1, 2 or 3, on a linear dimension");
     if (d.out !== undefined && (![0, 1, 2].includes(d.out) || !"hva".includes(d.type))) throw bad("out must be 0, 1 or 2, on a linear dimension");
   });
   const units = String(o.units ?? "mm");
@@ -487,6 +491,7 @@ function linear(o, d) {
   const shapes = [];
   for (const [p, q, k] of [[d.p1, q1, 1], [d.p2, q2, 2]]) {
     if (d.skip === k) continue; // a chain's shared extension line: its neighbour draws it
+    if (d.covered & k && !(o.extFixed > 0)) continue; // a baseline's: the row further out draws it
     const v = sub(q, p), l = len(v);
     if (l > o.gap + 1e-6) {
       // from the gap to the part, or (extFixed) that long back from its far end, if that's shorter
@@ -817,7 +822,7 @@ export function readTag(ps) {
  * with `skip` set (at most one end each).
  */
 export function shareJoints(dims) {
-  const out = dims.map((d) => { if (!d || typeof d !== "object" || d.skip === undefined) return d; const { skip: _s, ...e } = d; return e; });
+  const out = dims.map((d) => { if (!d || typeof d !== "object" || (d.skip === undefined && d.covered === undefined)) return d; const { skip: _s, covered: _c, ...e } = d; return e; });
   const ok = (d) => d && "hva".includes(d.type) && !d.edge && [d.p1, d.p2, d.at].every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
   const lineOf = (d) => { const u = d.type === "h" ? [1, 0] : d.type === "v" ? [0, 1] : unit(sub(d.p2, d.p1)), n = perp(u); return { u, c: dot(d.at, n), n }; };
   out.forEach((d, i) => {
@@ -835,6 +840,23 @@ export function shareJoints(dims) {
       });
       if (shared) { out[i] = { ...d, skip: k }; return; }
     }
+  });
+  // Baselines: an extension line under another one. A parallel dimension from the same point whose
+  // line is further out on the same side draws an extension line over this one's.
+  out.forEach((d, i) => {
+    if (!ok(d)) return;
+    const L = lineOf(d);
+    let covered = 0;
+    for (const k of [1, 2]) {
+      const p = d[`p${k}`], mine = dot(sub(d.at, p), L.n);
+      if (d.skip === k || Math.abs(mine) < 1e-6) continue;
+      if (out.some((e, j) => j !== i && ok(e) && Math.abs(L.u[0] * lineOf(e).u[1] - L.u[1] * lineOf(e).u[0]) <= 1e-3 && [1, 2].some((m) => {
+        if (e.skip === m || len(sub(e[`p${m}`], p)) >= 1e-4) return false;
+        const theirs = dot(sub(e.at, p), L.n);
+        return theirs * mine > 0 && Math.abs(theirs) > Math.abs(mine) + 1e-4;
+      }))) covered |= k;
+    }
+    if (covered) out[i] = { ...out[i], covered };
   });
   return out;
 }
