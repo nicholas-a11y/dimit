@@ -41,8 +41,6 @@
   .pdfSet .setHead { font-size: 12.5px; font-weight: 600; }
   .pdfSet .setHead span { font-weight: 400; color: #7b8794; }
   #empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #7b8794; font-size: 15px; pointer-events: none; }
-  #emptyPreview { width: min(90%, 900px); height: 70%; }
-  #emptyPreview[hidden] { display: none; }
   button { font: inherit; padding: 5px 10px; border: 1px solid #aaa; border-radius: 4px; background: #fff; cursor: pointer; }
   button.mode[aria-pressed=true], button.mode[aria-pressed=true]:hover { background: #1a6be0; color: #fff; border-color: #1a6be0; }
   #send { height: 62px; margin: 0 6px; padding: 0 16px 0 12px; border: 1px solid #1a6be0; border-radius: 10px; background: #1a6be0; color: #fff;
@@ -262,7 +260,7 @@
 <main>
   <div id="canvasWrap">
     <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
-    <div id="empty"><p>Drop a saved <span class="appName">LightBurn</span> project here, or click Open.</p><svg id="emptyPreview" hidden role="img" aria-label="The example part dimensioned in this style"></svg></div>
+    <div id="empty"><p>Drop a saved <span class="appName">LightBurn</span> project here, or click Open.</p></div>
     <div id="seltools" hidden>
       <button id="selEdit" type="button" title="Change the text (Enter, or double-click the dimension)">Edit text</button>
       <button id="selLeader" type="button" aria-pressed="false" hidden title="The note's leader (arrow) on or off">Leader</button>
@@ -313,7 +311,7 @@
     <div class="panelHead"><span data-icon="textSize"></span>Dimension style<span class="grow"></span>
       <button id="styleClose" class="iconBtn" data-icon="close" type="button" title="Close"></button>
     </div>
-    <p class="hint"><a href="./#demo" id="styleDemo">Load the example part</a> to see the style on a drawing.</p>
+    <p class="hint" id="styleTrial" hidden>Try dimensions on the example part: nothing is kept when this panel closes.</p>
     <div id="styleNow" class="styleNow" aria-live="polite"></div>
     <div class="styleBtns">
       <button id="styleSave" type="button" title="Keep these settings as a style of your own">Save as new…</button>

@@ -425,7 +425,8 @@ function showStylePanel(open) {
   $("stylePanel").hidden = !open;
   $("styleBtn").setAttribute("aria-expanded", String(open));
   if (open && !$("sheetPanel").hidden) showSheetPanel(false);
-  if (open) renderPreview();
+  if (open && !drawing) openExample(true);
+  if (!open) endTrial();
 }
 $("styleBtn").addEventListener("click", () => showStylePanel($("stylePanel").hidden));
 $("styleClose").addEventListener("click", () => showStylePanel(false));
@@ -596,6 +597,7 @@ addEventListener("resize", keepOnScreen);
 // ---------- state ----------
 
 let drawing = null;          // readDrawing() result
+let trial = false;           // drawing is the example part the Style panel opened (openExample(true))
 let dims = [];               // committed dimensions (tool.js format)
 let mode = "s";
 let picks = [];              // what was picked so far for the dimension being made: points, { line }, or a circle
@@ -942,18 +944,10 @@ function pending() {
   return null;
 }
 
-// While the page is empty (nothing opened yet) and the Style panel is open, the example part with one
-// of each kind of dimension is drawn large in the drawing area, in the style being edited (as Rhino
-// shows an annotation style). Never part of the page's own dimensions. The panel's link loads the
-// demo project itself.
+// The example part with one of each kind of dimension: what the Style panel shows on an empty page
+// (openExample(true)), and the picture in the Add style dialog.
 let previewPart = null;
 const PREVIEW_DIMS = JSON.stringify(JSON.parse(DEFAULTS.dims).map((d) => (d.type === "l" ? { ...d, txt: "Sand the edges" } : d)));
-function renderPreview() {
-  const big = $("emptyPreview"), empty = !$("empty").hidden, open = !$("stylePanel").hidden;
-  big.toggleAttribute("hidden", !(empty && open)); // an SVG element has no hidden property
-  if (!(empty && open)) { big.replaceChildren(); return; }
-  drawExample(big, read());
-}
 // The example part dimensioned with the options opts (as the form has them), into an SVG.
 function drawExample(pv, opts) {
   previewPart ??= readDrawing(samplePartFile());
@@ -968,7 +962,6 @@ function drawExample(pv, opts) {
 }
 
 function renderDims() {
-  renderPreview();
   gDims.replaceChildren();
   renderSheet();
   let p;
@@ -1838,7 +1831,7 @@ $("shxLoad").addEventListener("click", () => $("shxFiles").click());
 const SHX_DATA_KEY = "dimit-shx-data";
 const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
 const fromB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
-const redrawText = () => { for (const f of [renderDims, renderOverlay, renderPreview, renderSheet]) { try { f(); } catch { /* not shown yet */ } } };
+const redrawText = () => { for (const f of [renderDims, renderOverlay, renderSheet]) { try { f(); } catch { /* not shown yet */ } } };
 (async () => {
   let kept = {};
   try { kept = JSON.parse(localStorage.getItem(SHX_DATA_KEY) ?? "{}") ?? {}; } catch { /* none */ }
@@ -2206,7 +2199,7 @@ function load(text, name, page, svg = null) {
     if (dims.length) { restyled = adoptStyle(fromTool.style); customLabel = "From this project"; showStyle(); }
     fileDims = { keys: new Set(shareJoints(dims).map(dimKey)), style: styleKey() };
   }
-  loaded = { text, name, svg };
+  loaded = { text, name, svg }; trial = false; showTrial();
   drawing = d; picks = []; sel = -1; hot = -1; drag = null;
   form.elements.mirror.value = d.mirror; // sent mirrored back, if the project is
   document.title = `${name}: Dimit`;
@@ -2306,6 +2299,7 @@ $("keepLater").addEventListener("click", () => {
 });
 $("keepDone").addEventListener("click", () => { $("keepDlg").close(); setKeepCoords(true); keepFirstSend = true; send(); });
 $("send").addEventListener("click", (e) => {
+  if (trial) return setStatus("This is the example part: nothing on it is sent. Open your own project to send dimensions.", true);
   // A real click without Shift would centre the dimensions on the bed: refuse it, unless the user
   // has said LightBurn 2.3 keeps this tool's coordinates. Clicks from a script (isTrusted false,
   // e.g. automated tests) aren't checked.
@@ -2445,24 +2439,44 @@ async function savePdf() {
 
 // ---------- the demo: the example part with a few dimensions, from the link in Help ----------
 
-function openExample() {
+// asTrial: opened by the Style panel on an empty page, to try the style on. Nothing done on it is
+// kept: closing the panel goes back to the empty page, opening a project replaces it without asking,
+// Send refuses, and the title block isn't filled in from it.
+function showTrial() { $("styleTrial").hidden = !trial; }
+function openExample(asTrial = false) {
   if (editing) closeEditor(false);
+  trial = asTrial; showTrial();
   loaded = null; pageDims = new Map(); fileDims = { keys: new Set(), style: "" };
-  dims = JSON.parse(DEFAULTS.dims); history = []; future = [];
+  dims = JSON.parse(asTrial ? PREVIEW_DIMS : DEFAULTS.dims); history = []; future = [];
   picks = []; sel = -1; hot = -1; drag = null;
   drawing = readDrawing(samplePartFile());
   form.elements.mirror.value = drawing.mirror;
-  document.title = "Demo: Dimit";
+  document.title = asTrial ? "Example: Dimit" : "Demo: Dimit";
   $("empty").hidden = true;
   showPages(drawing); showAppName();
-  tbFromProject(drawing, "Example part.lbrn2");
+  if (!asTrial) tbFromProject(drawing, "Example part.lbrn2");
   renderDrawing(); syncDims(); renderDims(); setMode("s");
   requestAnimationFrame(fit);
-  setStatus("Demo project loaded. Pick a dimension type above, or click a dimension to edit it. Open your own saved project to start.");
+  setStatus(asTrial
+    ? "The example part, in this style: add, drag or edit dimensions to try it. Nothing here is kept."
+    : "Demo project loaded. Pick a dimension type above, or click a dimension to edit it. Open your own saved project to start.");
+}
+// Back to the empty page when the Style panel closes on the example part.
+function endTrial() {
+  if (!trial) return;
+  if (editing) closeEditor(false);
+  trial = false; showTrial();
+  drawing = null; dims = []; history = []; future = []; pageDims = new Map();
+  picks = []; sel = -1; hot = -1; drag = null;
+  form.elements.mirror.value = "";
+  document.title = "Dimit";
+  $("empty").hidden = false; $("pageWrap").hidden = true;
+  renderDrawing(); syncDims(); renderDims(); setMode("s"); fit();
+  setStatus(`Open a saved ${appName()} project, or drop it here. Pick a dimension type above.`);
 }
 
 // The demo project, from Help's link or the Style panel's (asks first if there's work to lose)
-for (const id of ["demoLink", "styleDemo"]) $(id).addEventListener("click", (e) => {
+$("demoLink").addEventListener("click", (e) => {
   e.preventDefault();
   const work = loaded && (dims.length || [...pageDims.values()].some((p) => p.dims.length));
   if (work && !confirm("Replace this project and its dimensions with the demo project?")) return;
