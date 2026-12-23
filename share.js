@@ -3,10 +3,9 @@
 // base64url. It carries nothing from a drawing. Plain JavaScript (no page), so the site's Worker
 // uses it too, for the link's card.
 
-import { BUILT_IN, STYLE_KEYS, clean } from "./styles.js";
+import { BASE, STYLE_KEYS, clean } from "./styles.js";
 import { ARROW_STYLES, SCALES } from "./tool.js";
 
-const BASE = BUILT_IN[0].style;
 const VERSION = 1;
 const MAX_JSON = 20000; // characters: far more than any style
 
