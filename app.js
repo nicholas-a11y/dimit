@@ -2284,6 +2284,9 @@ svg.addEventListener("pointerup", (e) => {
 });
 svg.addEventListener("pointerleave", () => { if (drag) return; hover = null; snap = null; hoverLine = null; hoverArc = null; hoverSide = null; if (hot >= 0) hot = -1; renderDims(); renderOverlay(); });
 svg.addEventListener("contextmenu", (e) => e.preventDefault());
+// The wheel pressed: no browser autoscroll (Edge, Chrome on Windows), so a wheel-drag pans the drawing.
+svg.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
+svg.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
 svg.addEventListener("wheel", (e) => {
   e.preventDefault();
   const [x, y] = toWorld(e), f = Math.exp(e.deltaY * 0.0015), vy = -y;
