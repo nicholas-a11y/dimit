@@ -1723,9 +1723,12 @@ function showFontNote() {
 }
 $("fontLoad").addEventListener("click", async () => {
   if (typeof window.queryLocalFonts !== "function") return setStatus("This browser can't list its fonts (Edge, Chrome and LightBurn can). Type a font name instead.", true);
-  // Once turned down (No, or the question closed), it isn't asked again: LightBurn until it restarts,
-  // Edge and Chrome until it's allowed in the site's settings.
-  const refused = inLightBurn
+  // Once turned down (No, or the question closed), it isn't asked again: LightBurn 2.2 until it
+  // restarts; 2.3 keeps the answer in the tool's browser folder (permissions.json); Edge and Chrome
+  // until it's allowed in the site's settings.
+  const refused = inLightBurn && lb23
+    ? `Font access was turned down (No, or the question was closed), and ${appName()} keeps that answer. To be asked again: close ${appName()}, open the folder %APPDATA%\\LightBurn\\QtWebEngine\\, then the folder named after this web tool (Beta_, RC_ or Release_ and its name), and in permissions.json change "LocalFontsAccess": … false to true. Or type a font name.`
+    : inLightBurn
     ? `Font access was turned down (No, or the question was closed), and ${appName()} won't ask again until it restarts. Close ${appName()}, open it again, press List my fonts… and answer Yes. Or type a font name.`
     : "Font access is blocked for this site. Allow Fonts in the site's settings (the icon left of the address), then press List my fonts… again. Or type a font name.";
   let state = "prompt";
