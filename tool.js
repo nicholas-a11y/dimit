@@ -240,6 +240,7 @@ function check(o) {
   const font = String(o.font ?? "").trim();
   if (!font) throw new Error("font can't be empty");
   if (font.includes(",")) throw new Error("A font name can't contain a comma");
+  if (isShx(font) && !font.replace(/\.shx$/i, "").trim()) throw new Error("An SHX font needs its file name, e.g. ISO.shx");
   const tb = checkTitleBlock(o.tb ?? TB_DEFAULTS);
   tb.values = { ...tb.values, units }; // the title block always names the units the numbers are in
   const textTurn = String(o.textTurn ?? "aligned"), textPos = String(o.textPos ?? "above");
@@ -900,6 +901,7 @@ export function makeProject(options = {}, { inProject = false } = {}) {
   p.shapes.push(...dimShapes);
   if (sheet && o.tb.send) p.shapes.push({ ...group(sheet.shapes), powerScale: 99 + SHEET_TAG / 10000 });
   if (inProject && o.mirror) p.shapes = p.shapes.map(mirrored(o.mirror));
+  if (isShx(o.font)) p.shapes = p.shapes.map(shxText);
   return p;
 }
 
@@ -917,6 +919,16 @@ const mirrored = (axes) => {
     : { ...shape, transform: multiply(S, shape.transform) };
   return conj;
 };
+
+// SHX (single-line) fonts come from the user's SHX folder in LightBurn's settings. The tool names
+// one by its file name ("ISO.shx"); the file names it without ".shx", with FontFlags="2". Their
+// capitals are the full font size tall, an outline font's about 0.72 of it, so the file's size is
+// scaled to make the text the size it's drawn here. read.js undoes both.
+export const SHX_SCALE = 0.72;
+export const isShx = (font) => /\.shx$/i.test(String(font ?? "").trim());
+const shxText = (s) => s.type === "Group" ? { ...s, children: s.children.map(shxText) }
+  : s.type === "Text" && isShx(s.font) ? { ...s, font: s.font.trim().replace(/\.shx$/i, ""), shx: true, size: s.size * SHX_SCALE }
+  : s;
 
 /** The file to hand over. Throws if there's nothing to send or it fails the static check. */
 export function makeFile(options = {}) {

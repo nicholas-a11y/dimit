@@ -24,6 +24,7 @@
 // Paths: VertList, PrimList (incl. LineClosed/LineOpen), and lists shared by VertID/PrimID.
 
 import { parseXml, child, childrenOf } from "./lib/xml.js";
+import { SHX_SCALE } from "./tool.js";
 
 const IDENTITY = [1, 0, 0, 1, 0, 0];
 const mul = (m, n) => [ // m after n
@@ -412,6 +413,11 @@ export function readDrawing(text, page) {
   // a page group's own XForm is the identity, but apply it anyway
   const pageXf = mul(S, pageIndex ? xformOf(groups[pageIndex - 1]) : IDENTITY);
 
+  // An SHX font (FontFlags="2") is named and sized as the tool names it: "ISO.shx", the size before
+  // tool.js scaled it.
+  const fontOf = (a) => a.FontFlags === "2"
+    ? { size: num(a.H) / SHX_SCALE, font: String(a.Font ?? "") + ".shx" }
+    : { size: num(a.H), font: String(a.Font ?? "").split(",")[0] };
   // Top-level groups with a Power Scale, member by member, for recognise.js: paths as segments,
   // text as its string, size, font, alignment and placement (all in project coordinates).
   const tagged = [];
@@ -420,7 +426,7 @@ export function readDrawing(text, page) {
     return (kids ? childrenOf(kids, "Shape") : []).flatMap((c) => {
       const layer = layerOf(c);
       if (c.attrs.Type === "Text") {
-        return [{ type: "Text", layer, str: c.attrs.Str ?? "", size: num(c.attrs.H), font: String(c.attrs.Font ?? "").split(",")[0],
+        return [{ type: "Text", layer, str: c.attrs.Str ?? "", ...fontOf(c.attrs),
           ah: Number(c.attrs.Ah ?? 0), av: Number(c.attrs.Av ?? 0), m: mul(mul(t, xformOf(c)), S) }];
       }
       if (c.attrs.Type !== "Path") return [{ type: c.attrs.Type }]; // not something this tool writes

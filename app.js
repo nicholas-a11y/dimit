@@ -2,7 +2,7 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, label, shareJoints, boxOfShapes, sheetFor, union, setTextMeasure, SCALES, NUMBERS, FRACS, MARKS, SEPS, ZEROS, CENTRES, FITS } from "./tool.js";
+import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, label, shareJoints, boxOfShapes, sheetFor, union, setTextMeasure, SHX_SCALE, isShx, SCALES, NUMBERS, FRACS, MARKS, SEPS, ZEROS, CENTRES, FITS } from "./tool.js";
 import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, sideAt, mainDirection, frameDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { lightBurnSvgToProject, isLightBurnSvg } from "./svg.js";
@@ -719,7 +719,7 @@ function drawShape(s, m, parent, stroke0, width = 1, hit = false) {
     // LightBurn puts the last line's baseline on the origin; earlier lines are above it
     const tm = mul(t, [1, 0, 0, -1, 0, 0]), lines = s.text.split(/\r?\n/);
     const e = el("text", {
-      transform: `matrix(${tm.join(" ")})`, "font-size": s.size, "font-family": s.font ?? "Arial", fill: stroke,
+      transform: `matrix(${tm.join(" ")})`, "font-size": s.shx ? s.size / SHX_SCALE : s.size, "font-family": s.shx ? "Arial, sans-serif" : `"${s.font ?? "Arial"}", Arial, sans-serif`, fill: stroke,
       "text-anchor": { left: "start", center: "middle", right: "end" }[s.alignH ?? "left"], "dominant-baseline": "alphabetic",
       "pointer-events": hit ? "bounding-box" : "none",
     }, parent);
@@ -1711,7 +1711,10 @@ let myFonts = (() => { try { const l = JSON.parse(localStorage.getItem(FONTS_KEY
 // typing filters it, ↑/↓ Enter Esc; each name is shown in its own font.
 const fontIn = form.elements.font, fontMenu = $("fontMenu");
 let fontShown = [], fontActive = -1, fontPicking = false;
-const fontsAll = () => (myFonts?.length ? myFonts : COMMON_FONTS).filter((f) => !f.includes(","));
+// SHX fonts (Add SHX fonts…): the .shx files picked, named "ISO.shx"; only their names are read.
+const SHX_KEY = "dimit-shx";
+let myShx = (() => { try { const l = JSON.parse(localStorage.getItem(SHX_KEY) ?? "[]"); return Array.isArray(l) ? l.filter((x) => typeof x === "string") : []; } catch { return []; } })();
+const fontsAll = () => [...(myFonts?.length ? myFonts : COMMON_FONTS), ...myShx].filter((f) => !f.includes(",")).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 function openFontMenu(filtered) {
   const q = filtered ? fontIn.value.trim().toLowerCase() : "", all = fontsAll();
   const hit = q ? all.filter((f) => f.toLowerCase().includes(q)) : all;
@@ -1720,8 +1723,9 @@ function openFontMenu(filtered) {
     const d = document.createElement("div");
     d.id = `fontOpt${i}`; d.setAttribute("role", "option"); d.dataset.f = f;
     const nm = Object.assign(document.createElement("span"), { className: "nm", textContent: f });
-    const smp = Object.assign(document.createElement("span"), { className: "smp", textContent: "Ø12.5" }); // in the font itself
-    smp.style.fontFamily = `"${f}", Arial, sans-serif`;
+    // a sample in the font itself; an SHX font can't be shown here
+    const smp = Object.assign(document.createElement("span"), { className: "smp", textContent: isShx(f) ? "SHX" : "Ø12.5" });
+    if (!isShx(f)) smp.style.fontFamily = `"${f}", Arial, sans-serif`;
     d.append(nm, smp);
     return d;
   }) : [Object.assign(document.createElement("div"), { className: "none", textContent: "No font of that name in the list: it's used as typed." })]));
@@ -1766,6 +1770,9 @@ function showFontNote() {
   const lower = (l) => (l ?? []).some((x) => x.toLowerCase() === f.toLowerCase());
   let text = "";
   if (f.includes(",")) text = "A font name can't contain a comma.";
+  else if (isShx(f)) text = lower(myShx)
+    ? `An SHX (single-line) font: LightBurn draws it from the SHX Font Path in its settings, where it was picked. It's shown in Arial here; LightBurn's letters are the same height, but may be wider.`
+    : `An SHX font: LightBurn needs ${f} in the SHX Font Path in its settings, or it uses its default font. It's shown in Arial here.`;
   else if (f && myFonts?.length && !lower(myFonts)) text = `${f} isn't one of this computer's fonts: LightBurn will use its default font.`;
   else if (f && !lower(COMMON_FONTS)) text = `Not every computer has ${f}: where it's missing, LightBurn uses its default font.`;
   note.textContent = text; note.hidden = !text;
@@ -1792,6 +1799,18 @@ $("fontLoad").addEventListener("click", async () => {
   try { localStorage.setItem(FONTS_KEY, JSON.stringify(families)); } catch { /* not kept */ }
   fillFonts();
   setStatus(`${families.length} fonts listed: pick one from the Font list (or type to find it). They're kept for next time.`);
+  openFontMenu(false); fontIn.focus();
+});
+$("shxLoad").addEventListener("click", () => $("shxFiles").click());
+$("shxFiles").addEventListener("change", (e) => {
+  const names = [...new Set([...e.target.files].map((x) => x.name).filter((n) => isShx(n) && !n.includes(",")).map((n) => n.replace(/\.shx$/i, "") + ".shx"))]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  e.target.value = "";
+  if (!names.length) return setStatus("No .shx files were picked. Pick the font files in the folder set as SHX Font Path in LightBurn's settings.", true);
+  myShx = names;
+  try { localStorage.setItem(SHX_KEY, JSON.stringify(names)); } catch { /* not kept */ }
+  fillFonts();
+  setStatus(`${names.length} SHX font${names.length > 1 ? "s" : ""} added to the Font list (marked SHX), kept for next time. LightBurn draws them only if they're in the SHX Font Path in its settings.`);
   openFontMenu(false); fontIn.focus();
 });
 form.elements.font.addEventListener("input", showFontNote);
