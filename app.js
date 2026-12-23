@@ -2,11 +2,12 @@
 // The file itself is made by tool.js (makeFile), from the form's fields; the list of dimensions is
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
-import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, label, shareJoints, boxOfShapes, sheetFor, union, setTextMeasure } from "./tool.js";
+import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, label, shareJoints, boxOfShapes, sheetFor, union, setTextMeasure, SCALES, NUMBERS, FRACS, MARKS, SEPS, ZEROS, CENTRES, FITS } from "./tool.js";
 import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, sideAt, mainDirection, frameDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { lightBurnSvgToProject, isLightBurnSvg } from "./svg.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
+import { BUILT_IN, STYLE_KEYS, LENGTHS, loadMine, saveMine, clean, sameStyle, allStyles, findStyle, newId } from "./styles.js";
 import { samplePartFile } from "./sample-part.js";
 import { makePdf, printSheet } from "./print.js";
 import { icon } from "./icons.js";
@@ -60,6 +61,8 @@ const showArrowPic = () => $("arrowPic").replaceChildren(icon("head-" + form.ele
 }
 const STYLE_KEY = "dimit-style";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(STYLE_KEY) ?? "{}"); } catch { return {}; } })();
+// saved before angles had their own decimals: they showed the lengths' decimals
+if (saved.angleDecimals === undefined && Number.isInteger(Number(saved.decimals)) && (saved.numbers ?? "decimal") === "decimal") saved.angleDecimals = Number(saved.decimals);
 for (const [k, v] of Object.entries({ ...DEFAULTS, ...saved, dims: DEFAULTS.dims, mirror: "" })) {
   const el = form.elements[k];
   if (el) el.type === "checkbox" ? (el.checked = v) : (el.value = v);
@@ -76,7 +79,6 @@ if (!ARROW_STYLES[form.elements.arrowStyle.value]) form.elements.arrowStyle.valu
   if (!UNITS[form.elements.units.value]) form.elements.units.value = "mm";
 }
 let units = form.elements.units.value;
-const LENGTHS = ["textSize", "arrow", "gap", "extend", "offset"];
 // Switching units converts the style's lengths, and suggests 3 decimals for inches, 1 for mm.
 // A field the user hasn't touched since keeps its exact length, so mm -> in -> mm gives 3 again.
 const exact = {};
@@ -91,18 +93,201 @@ function changeUnits(to) {
   form.elements.decimals.value = to === "in" ? 3 : 1;
   units = to;
 }
-const showUnits = () => { $("unitLabel").textContent = units; if (control?.units) control.units.textContent = units; };
+const showUnits = () => { $("unitLabel").textContent = units; for (const u of document.querySelectorAll("#stylePanel .u")) u.textContent = units; if (control?.units) control.units.textContent = units; };
 showArrowPic();
 form.addEventListener("submit", (e) => e.preventDefault());
-form.addEventListener("input", (e) => {
+// The style fields sit in the Style panel, outside the form element (they belong to it through
+// their form attribute), so their input events are caught on the panel too.
+function onFormInput(e) {
+  if (!e.target.name) return;
   if (e.target.name === "units") { changeUnits(e.target.value); showUnits(); }
+  if (["units", "numbers", "scale", "centre"].includes(e.target.name)) showNumberFields();
   if (e.target.name !== "dims" && e.target.name !== "tb") {
     const { dims, tb, mirror, ...style } = read();
     localStorage.setItem(STYLE_KEY, JSON.stringify(style));
   }
   if (e.target.name === "arrowStyle") showArrowPic();
   renderDims(); renderOverlay();
+  if (STYLE_KEYS.includes(e.target.name)) showStyle();
+}
+form.addEventListener("input", onFormInput);
+$("stylePanel").addEventListener("input", onFormInput);
+
+// The number format's fields: only those the format uses show. Fractions and feet-inches are for
+// inches; feet-inches always shows ' and ". The model scale is picked from the named scales, or
+// typed (Other…).
+const scalePick = $("scalePick");
+scalePick.append(new Option("Full size (1:1)", "1"), ...SCALES.map(([n, v]) => new Option(`${n} 1:${+v.toFixed(1)}`, String(v))), new Option("Other…", "other"));
+let scaleTyping = false; // Other… chosen: keep the typed scale's field open even when it matches a name
+function showNumberFields() {
+  const f = form.elements, inch = f.units.value === "in";
+  if (!inch && f.numbers.value !== "decimal") f.numbers.value = "decimal";
+  const nb = f.numbers.value;
+  $("numbersRow").hidden = !inch;
+  $("decimalsRow").hidden = nb !== "decimal";
+  $("fracRow").hidden = nb === "decimal";
+  $("centreSizeRow").hidden = !f.centre.value;
+  $("markRow").hidden = nb === "ftin";
+  f.mark.options[1].textContent = inch ? '"' : "mm";
+  f.mark.options[2].hidden = !inch;
+  if (!inch && f.mark.value === "word") f.mark.value = "sym";
+  const sc = Number(f.scale.value) || 1;
+  const named = [...scalePick.options].find((o) => o.value !== "other" && Math.abs(Number(o.value) - sc) <= 1e-6 * sc);
+  if (!scaleTyping) scalePick.value = named ? named.value : "other";
+  $("scaleOther").hidden = scalePick.value !== "other";
+}
+scalePick.addEventListener("change", () => {
+  const f = form.elements;
+  scaleTyping = scalePick.value === "other";
+  if (scaleTyping) { $("scaleOther").hidden = false; f.scale.focus(); f.scale.select(); return; }
+  f.scale.value = scalePick.value;
+  onFormInput({ target: f.scale });
 });
+showNumberFields();
+
+// ---------- named styles ----------
+// The Style list on the style row picks a whole style; the Style panel (Edit styles…) holds every
+// field and the user's own styles. ↑/↓ on the list try each style on the drawing; Esc goes back.
+const PICK_KEY = "dimit-style-pick";
+let myStyles = loadMine();
+let picked = (() => { try { return localStorage.getItem(PICK_KEY); } catch { return null; } })();
+let customLabel = "Custom"; // what the list says when the fields match no style and none was picked
+const setPicked = (id) => { picked = id; try { id ? localStorage.setItem(PICK_KEY, id) : localStorage.removeItem(PICK_KEY); } catch { /* not kept */ } };
+
+/** The style in the fields, lengths in mm. */
+function currentStyle() {
+  const r = read(), U = UNITS[r.units] ?? 1, st = {};
+  for (const k of STYLE_KEYS) st[k] = r[k];
+  st.frac = Number(r.frac); st.scale = Number(r.scale) || 1;
+  for (const k of LENGTHS) {
+    const e = form.elements[k];
+    st[k] = exact[k]?.shown === e.value ? exact[k].mm : (Number(e.value) || 0) * U;
+  }
+  return st;
+}
+// The style shown as chosen: the picked one while the fields still match it, else the first equal
+// one. `from` is the picked style the fields no longer match ("… (changed)").
+function activeStyle() {
+  const cur = currentStyle(), all = allStyles(myStyles), p = all.find((s) => s.id === picked);
+  if (p && sameStyle(p.style, cur)) return { active: p, from: null };
+  const active = findStyle(myStyles, cur);
+  return { active, from: active ? null : p ?? null };
+}
+function applyStyle(st) {
+  adoptStyle(st);
+  renderDims(); renderOverlay(); showStyle();
+}
+const styleSel = $("styleSel");
+function showStyle() {
+  const { active, from } = activeStyle();
+  const group = (name, list) => {
+    const g = document.createElement("optgroup"); g.label = name;
+    for (const s of list) g.append(new Option(s.name, s.id));
+    return g;
+  };
+  styleSel.replaceChildren(
+    ...(active ? [] : [new Option(from ? `${from.name} (changed)` : customLabel, "")]),
+    group("Built in", BUILT_IN),
+    ...(myStyles.length ? [group("My styles", myStyles)] : []),
+  );
+  styleSel.value = active ? active.id : "";
+  // The panel's list
+  const mk = (s) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.id = s.id;
+    b.setAttribute("aria-pressed", String(active?.id === s.id));
+    b.append(s.name);
+    const note = from?.id === s.id ? "changed" : s.note;
+    if (note) b.append(Object.assign(document.createElement("small"), { textContent: note }));
+    return b;
+  };
+  const head = (t) => Object.assign(document.createElement("div"), { className: "grp", textContent: t });
+  $("styleList").replaceChildren(head("Built in"), ...BUILT_IN.map(mk), ...(myStyles.length ? [head("My styles"), ...myStyles.map(mk)] : []));
+  const mine = myStyles.find((s) => s.id === (active ?? from)?.id);
+  $("styleUpdate").hidden = !(from && mine);
+  if (from && mine) $("styleUpdate").textContent = `Update “${mine.name}”`;
+  $("styleRename").hidden = $("styleDelete").hidden = !mine;
+  $("styleHint").textContent = from && !mine
+    ? `You changed ${from.name}. Built-in styles stay as they are: Save as new keeps your changes as a style of your own.`
+    : "Changes show on your drawing as you make them. A dimension with its own text direction or place keeps it.";
+}
+function pickStyle(id) {
+  const s = allStyles(myStyles).find((x) => x.id === id);
+  if (!s) return;
+  setPicked(id); applyStyle(s.style);
+}
+let beforeTry = null; // { style, picked } when the list got focus, for Esc
+styleSel.addEventListener("focus", () => { beforeTry = { style: currentStyle(), picked }; });
+styleSel.addEventListener("change", () => { if (styleSel.value) pickStyle(styleSel.value); });
+styleSel.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !beforeTry) return;
+  e.preventDefault();
+  setPicked(beforeTry.picked); applyStyle(beforeTry.style);
+  setStatus("Style put back.");
+});
+$("styleList").addEventListener("click", (e) => { const b = e.target.closest("button[data-id]"); if (b) pickStyle(b.dataset.id); });
+
+// Save as new, rename: one name field, opened under the buttons.
+let naming = null; // "new" | "rename"
+function askName(kind) {
+  naming = kind;
+  const { active, from } = activeStyle(), s = active ?? from;
+  $("styleNameRow").hidden = false;
+  $("styleName").value = kind === "rename" ? s?.name ?? "" : s ? `${s.name} (mine)` : "My style";
+  $("styleName").focus(); $("styleName").select();
+}
+function endName() { naming = null; $("styleNameRow").hidden = true; }
+function saveName() {
+  const name = $("styleName").value.trim().slice(0, 60);
+  if (!name) return $("styleName").focus();
+  if (naming === "new") {
+    const s = { id: newId(), name, style: clean(currentStyle()) };
+    myStyles = [...myStyles, s]; setPicked(s.id);
+  } else {
+    const { active, from } = activeStyle(), id = (active ?? from)?.id;
+    myStyles = myStyles.map((s) => (s.id === id ? { ...s, name } : s));
+  }
+  saveMine(myStyles); endName(); showStyle();
+}
+$("styleSave").addEventListener("click", () => askName("new"));
+$("styleRename").addEventListener("click", () => askName("rename"));
+$("styleNameOk").addEventListener("click", saveName);
+$("styleNameCancel").addEventListener("click", endName);
+$("styleName").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); saveName(); }
+  else if (e.key === "Escape") { e.preventDefault(); endName(); }
+});
+$("styleUpdate").addEventListener("click", () => {
+  const { from } = activeStyle();
+  if (!from) return;
+  myStyles = myStyles.map((s) => (s.id === from.id ? { ...s, style: clean(currentStyle()) } : s));
+  saveMine(myStyles); showStyle();
+});
+// Delete asks once more on the button itself (a browser confirm() may not show in LightBurn).
+let deleteArmed = 0;
+$("styleDelete").addEventListener("click", () => {
+  const b = $("styleDelete"), { active, from } = activeStyle(), id = (active ?? from)?.id;
+  if (Date.now() - deleteArmed > 3000) {
+    deleteArmed = Date.now(); b.textContent = "Click again to delete";
+    setTimeout(() => { b.textContent = "Delete"; }, 3000);
+    return;
+  }
+  deleteArmed = 0; b.textContent = "Delete";
+  myStyles = myStyles.filter((s) => s.id !== id); saveMine(myStyles);
+  if (picked === id) setPicked(null);
+  showStyle();
+});
+function showStylePanel(open) {
+  $("stylePanel").hidden = !open;
+  $("styleBtn").setAttribute("aria-expanded", String(open));
+  if (open && !$("sheetPanel").hidden) showSheetPanel(false);
+  // with no dimensions of your own yet, the example shows what the style looks like
+  if (open) { $("previewBox").open = !dims.length; renderPreview(); }
+}
+$("previewBox").addEventListener("toggle", () => renderPreview());
+$("styleBtn").addEventListener("click", () => showStylePanel($("stylePanel").hidden));
+$("styleClose").addEventListener("click", () => showStylePanel(false));
+showStyle();
 
 // ---------- object snaps (like Rhino's Osnap bar) ----------
 // Page settings, not file settings: kept in localStorage, outside the form.
@@ -180,6 +365,10 @@ for (const f of form.querySelectorAll(".fld")) {
   nm.className = "nm"; nm.textContent = c.getAttribute("aria-label");
   f.firstElementChild.after(nm);
 }
+// The style bar could be dragged to a side or left floating. Off since it holds only Style, Edit
+// styles… and Layer (the rest is in the Style panel): the grip is hidden and the bar stays on top.
+// The code and a saved position are kept: true brings it all back.
+const BAR_DOCKS = false;
 const BAR_KEY = "dimit-stylebar";
 const DOCKS = ["top", "bottom", "left", "right", "float"];
 const grip = $("optGrip"), dockHint = $("dockHint");
@@ -258,7 +447,8 @@ addEventListener("resize", keepOnScreen);
 {
   let st = {};
   try { st = JSON.parse(localStorage.getItem(BAR_KEY) ?? "{}"); } catch { /* start on top */ }
-  if (st.dock && st.dock !== "top") dockBar(st.dock, Number(st.x) || 0, Number(st.y) || 0, false);
+  grip.hidden = !BAR_DOCKS;
+  if (BAR_DOCKS && st.dock && st.dock !== "top") dockBar(st.dock, Number(st.x) || 0, Number(st.y) || 0, false);
 }
 
 // ---------- state ----------
@@ -602,7 +792,32 @@ function pending() {
   return null;
 }
 
+// The Style panel's preview: the example part with one of each kind of dimension, in the style
+// being edited (as Rhino shows an annotation style). Never part of the page's own dimensions.
+// While the page is empty (nothing opened yet), the example is drawn large in the drawing area
+// instead, under the "drop a project" line, and the panel's own copy is left out.
+let previewPart = null;
+const PREVIEW_DIMS = JSON.stringify(JSON.parse(DEFAULTS.dims).map((d) => (d.type === "l" ? { ...d, txt: "Sand the edges" } : d)));
+function renderPreview() {
+  const box = $("previewBox"), big = $("emptyPreview"), empty = !$("empty").hidden, open = !$("stylePanel").hidden;
+  box.hidden = empty;
+  big.toggleAttribute("hidden", !(empty && open)); // an SVG element has no hidden property
+  if (!(empty && open)) big.replaceChildren();
+  const pv = empty ? big : $("stylePreview");
+  if (!open || (!empty && !box.open)) return;
+  previewPart ??= readDrawing(samplePartFile());
+  let p;
+  try { p = makeProject({ ...read(), dims: PREVIEW_DIMS, tb: JSON.stringify(TB_DEFAULTS) }); } catch { return; }
+  pv.replaceChildren();
+  const g = el("g", { transform: "scale(1,-1)" }, pv);
+  for (const it of previewPart.items) el("path", { d: segPath(it.segs), fill: "none", stroke: colour(0), "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, g);
+  for (const sh of p.shapes) drawShape(sh, [1, 0, 0, 1, 0, 0], g, dimColour());
+  const b = union(previewPart.box, boxOfShapes(p.shapes)), m = 3;
+  pv.setAttribute("viewBox", `${b[0] - m} ${-b[3] - m} ${b[2] - b[0] + 2 * m} ${b[3] - b[1] + 2 * m}`);
+}
+
 function renderDims() {
+  renderPreview();
   gDims.replaceChildren();
   renderSheet();
   let p;
@@ -770,7 +985,8 @@ function openEditor(i, leader = null) {
   $("boxWrap").hidden = d.type !== "l";
   boxChk.checked = !!d.box;
   $("placeWrap").hidden = !!leader || !"hvag".includes(d.type);
-  if (!leader) { editing.turn = d.turn ?? "style"; editing.pos = d.pos ?? "style"; showPlace(); }
+  $("fitRow").hidden = !"hva".includes(d.type);
+  if (!leader) { editing.turn = d.turn ?? "style"; editing.pos = d.pos ?? "style"; editing.out = d.out === undefined ? "style" : String(d.out); showPlace(); }
   $("editHint").textContent = d.type === "l"
     ? "Type the note's text. Enter applies, Shift+Enter starts a new line, Esc cancels."
     : "<> is the measured value; type around it (e.g. 4× <> THRU) or replace it. Enter applies, Shift+Enter: new line, Esc cancels.";
@@ -827,6 +1043,7 @@ function editedFrom(orig, txt, ed = editing) {
   if ("hvag".includes(d.type) && ed?.turn) {
     if (ed.turn === "style") delete d.turn; else d.turn = ed.turn;
     if (ed.pos === "style") delete d.pos; else d.pos = ed.pos;
+    if ("hva".includes(d.type)) { if (ed.out === "style") delete d.out; else d.out = Number(ed.out); }
   }
   return d;
 }
@@ -836,6 +1053,22 @@ const STYLE_NAMES = { aligned: "Aligned", h: "Horizontal", above: "Above", inlin
 // (a dimension's own setting that matches the row is the same as Style).
 function showPlace() {
   const f = form.elements;
+  // Fit: "Between" is the style's own when it keeps text between; the outside buttons point to the
+  // end they mean (p1's end, p2's end), as the dimension lies on screen
+  const d = dims[editing.i], fit = f.fit.value;
+  if (editing.out === "0" && fit === "inside") editing.out = "style";
+  for (const b of editor.querySelectorAll("[data-out]")) {
+    const v = b.dataset.out;
+    b.setAttribute("aria-pressed", v === editing.out);
+    b.hidden = v === "0" && fit === "inside";
+    if (v === "style") { b.textContent = `Style: ${fit === "auto" ? "Out if too wide" : "Between"}`; b.title = "Follow the style (Edit styles…, Too wide)"; }
+    if ((v === "1" || v === "2") && d?.p1) {
+      const u = d.type === "h" ? [Math.sign(d.p2[0] - d.p1[0]) || 1, 0] : d.type === "v" ? [0, Math.sign(d.p2[1] - d.p1[1]) || 1] : [d.p2[0] - d.p1[0], d.p2[1] - d.p1[1]];
+      const w = v === "1" ? [-u[0], -u[1]] : u; // towards that end, y up
+      const arrow = Math.abs(w[0]) >= Math.abs(w[1]) ? (w[0] > 0 ? "→" : "←") : (w[1] > 0 ? "↑" : "↓");
+      b.textContent = `Out ${arrow}`; b.title = "Outside, past this end, with the dimension line run on under it";
+    }
+  }
   for (const [key, row] of [["turn", f.textTurn.value], ["pos", f.textPos.value]]) {
     if (editing[key] === row) editing[key] = "style";
     const own = editing[key];
@@ -851,9 +1084,9 @@ function showPlace() {
   }
 }
 editor.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-turn], [data-pos]");
+  const b = e.target.closest("[data-turn], [data-pos], [data-out]");
   if (!b || !editing || editing.leader) return;
-  if (b.dataset.turn) editing.turn = b.dataset.turn; else editing.pos = b.dataset.pos;
+  if (b.dataset.turn) editing.turn = b.dataset.turn; else if (b.dataset.pos) editing.pos = b.dataset.pos; else editing.out = b.dataset.out;
   showPlace();
   dims[editing.i] = editedFrom(editing.orig, editBox.value); syncDims();
   renderDims(); renderOverlay(); placeEditor();
@@ -1044,6 +1277,7 @@ $("tbOn").addEventListener("change", () => setSheet($("tbOn").checked));
 // One button: it opens the Sheet panel and turns the sheet on; the panel's switch turns it off.
 function showSheetPanel(open) {
   $("sheetPanel").hidden = !open;
+  if (open && !$("stylePanel").hidden) showStylePanel(false);
   $("sheetBtn").setAttribute("aria-expanded", open);
 }
 $("sheetBtn").addEventListener("click", () => {
@@ -1288,17 +1522,23 @@ function chainDims(at) {
       const off = dot([at[0] - a[0], at[1] - a[1]], n); // the same line for every piece
       d = { type: mode, p1: a, p2: b, at: [m[0] + n[0] * off, m[1] + n[1] * off] };
     }
-    const w = 0.6 * h * Math.max(...label(d, Number(f.decimals.value) || 0, units).split("\n").map((l) => l.length));
+    const w = 0.6 * h * Math.max(...label(d, { decimals: Number(f.decimals.value) || 0, units, scale: Number(f.scale.value) || 1, numbers: f.numbers.value, frac: Number(f.frac.value), mark: f.mark.value }).split("\n").map((l) => l.length));
     return { d, a, m, span, w };
   });
   // one layout for the whole chain: inline only if every piece's text fits in its line between
   // its two arrows; otherwise all above the line
   const inline = f.textPos.value === "inline" && pieces.every((q) => q.span >= q.w + 1 + 2 * arrow);
   let last = null; // the previous piece's text: [from, to] along the chain, and its row
-  return pieces.map(({ d, a, m, span, w }) => {
+  return pieces.map(({ d, a, m, span, w }, k) => {
     if (f.textPos.value === "inline" && !inline) d.pos = "above";
     if (span < 2.5 * arrow && span >= 1.2 * arrow) d.inside = true;
     if (inline) return d;
+    // Text too wide for its piece: at either end of the chain it goes outside, past that end (fit
+    // auto); between neighbours it stays, on a second row if it would touch the text before it.
+    if (f.fit.value === "auto" && w + 1 > span) {
+      if (k === 0 || k === pieces.length - 1) { d.out = k === 0 ? 1 : 2; last = null; return d; }
+      d.out = 0;
+    }
     const c = dot(m, u), mine = [c - w / 2 - 0.5, c + w / 2 + 0.5];
     const row = last && last.row === 0 && mine[0] < last.span[1] ? 1 : 0;
     if (row) { // the second row goes away from the part: further out, or across the dimension line
@@ -1562,13 +1802,23 @@ function adoptStyle(st) {
     f[name].value = String(+(mm / U).toFixed(4));
     exact[name] = { shown: f[name].value, mm };
   };
-  length("textSize", st.textSize); length("arrow", st.arrow); length("gap", st.gap); length("extend", st.extend);
+  length("textSize", st.textSize); length("arrow", st.arrow); length("gap", st.gap); length("extend", st.extend); length("offset", st.offset); length("centreSize", st.centreSize);
   if (st.font) f.font.value = st.font;
   if (Number.isInteger(st.layer)) f.layer.value = st.layer;
   if (ARROW_STYLES[st.arrowStyle]) f.arrowStyle.value = st.arrowStyle;
   if (st.textTurn) f.textTurn.value = st.textTurn;
   if (st.textPos) f.textPos.value = st.textPos;
   if (Number.isInteger(st.decimals)) f.decimals.value = st.decimals;
+  if (Number.isFinite(st.scale) && st.scale > 0) { f.scale.value = String(st.scale); scaleTyping = false; }
+  if (NUMBERS.includes(st.numbers)) f.numbers.value = st.numbers;
+  if (FRACS.includes(Number(st.frac))) f.frac.value = String(st.frac);
+  if (MARKS.includes(st.mark)) f.mark.value = st.mark;
+  if (SEPS.includes(st.sep)) f.sep.value = st.sep;
+  if (ZEROS.includes(st.zeros)) f.zeros.value = st.zeros;
+  if (Number.isInteger(st.angleDecimals)) f.angleDecimals.value = st.angleDecimals;
+  if (CENTRES.includes(st.centre)) f.centre.value = st.centre;
+  if (FITS.includes(st.fit)) f.fit.value = st.fit;
+  showNumberFields();
   showArrowPic();
   const { dims: _d, tb: _t, mirror: _m, ...style } = read();
   localStorage.setItem(STYLE_KEY, JSON.stringify(style));
@@ -1609,7 +1859,7 @@ function load(text, name, page, svg = null) {
   if (kept) ({ dims, history, future, fileDims } = kept);
   else {
     dims = fromTool.dims; history = []; future = [];
-    if (dims.length) restyled = adoptStyle(fromTool.style);
+    if (dims.length) { restyled = adoptStyle(fromTool.style); customLabel = "From this project"; showStyle(); }
     fileDims = { keys: new Set(shareJoints(dims).map(dimKey)), style: styleKey() };
   }
   loaded = { text, name, svg };

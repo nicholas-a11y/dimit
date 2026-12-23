@@ -40,7 +40,9 @@
   .pdfSet { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; border: 1px solid #e4e8ee; border-radius: 8px; }
   .pdfSet .setHead { font-size: 12.5px; font-weight: 600; }
   .pdfSet .setHead span { font-weight: 400; color: #7b8794; }
-  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #7b8794; font-size: 15px; pointer-events: none; }
+  #empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #7b8794; font-size: 15px; pointer-events: none; }
+  #emptyPreview { width: min(90%, 900px); height: 70%; }
+  #emptyPreview[hidden], .previewBox[hidden] { display: none; }
   button { font: inherit; padding: 5px 10px; border: 1px solid #aaa; border-radius: 4px; background: #fff; cursor: pointer; }
   button.mode[aria-pressed=true], button.mode[aria-pressed=true]:hover { background: #1a6be0; color: #fff; border-color: #1a6be0; }
   #send { height: 62px; margin: 0 6px; padding: 0 16px 0 12px; border: 1px solid #1a6be0; border-radius: 10px; background: #1a6be0; color: #fff;
@@ -80,6 +82,7 @@
   #options:is(.dock-left, .dock-right, .dock-float) .unit::before { content: "Lengths in "; }
   #options.dragging { opacity: .85; cursor: grabbing; }
   #options.dragging .grip { cursor: grabbing; }
+  .grip[hidden] { display: none; }
   #dockHint { position: fixed; z-index: 19; background: rgba(26,107,224,.16); border: 2px dashed #1a6be0; border-radius: 6px; pointer-events: none; }
   main { display: flex; min-height: 0; }
   #canvasWrap { flex: 1; position: relative; overflow: hidden; background: #fff; }
@@ -100,7 +103,7 @@
   #editor { position: absolute; width: 380px; padding: 6px; background: #fff; border: 1px solid #1a6be0; border-radius: 5px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
   #editor textarea { width: 100%; font: 14px Arial, sans-serif; resize: vertical; }
   #editor p { margin: 4px 0 0; }
-  #sheetPanel { width: 340px; flex: none; overflow: auto; border-left: 1px solid #ccc; background: #fff; box-shadow: -6px 0 18px rgba(31,41,51,.08); padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+  #sheetPanel, #stylePanel { width: 340px; flex: none; overflow: auto; border-left: 1px solid #ccc; background: #fff; box-shadow: -6px 0 18px rgba(31,41,51,.08); padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
   .panelHead { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
   .panelHead .grow { flex: 1; }
   .switch { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; font-size: 13px; cursor: pointer; }
@@ -110,6 +113,36 @@
   .switch input:checked::after { left: 18px; }
   .iconBtn { width: 32px; height: 32px; padding: 0; border: 0; background: transparent; color: #52606d; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; }
   .iconBtn:hover { background: #e9edf2; }
+  .styleWord { font-size: 13px; color: #3e4c59; margin-right: 2px; }
+  #styleSel { min-width: 200px; max-width: 280px; }
+  .plainBtn { height: 28px; padding: 0 10px; font-size: 13px; border: 1px solid #c9d1da; border-radius: 5px; background: #fff; }
+  .plainBtn:hover { background: #e9edf2; }
+  .plainBtn[aria-expanded=true] { background: #eaf2fd; border-color: #1a6be0; }
+  #stylePanel { gap: 8px; }
+  .previewBox summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: #3e4c59; padding: 2px 0; }
+  #stylePreview { display: block; width: 100%; height: 240px; margin-top: 6px; background: #fff; border: 1px solid #e4e7eb; border-radius: 6px; }
+  #stylePreview text { font-family: Arial, sans-serif; }
+  #stylePanel .setHead { font-size: 12.5px; font-weight: 600; margin-top: 6px; }
+  .styleList { display: flex; flex-direction: column; gap: 1px; }
+  .styleList .grp { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #52606d; padding: 8px 8px 2px; }
+  .styleList button { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; border: 0; border-radius: 6px; background: transparent; padding: 6px 8px; font-size: 13.5px; color: #1f2933; }
+  .styleList button:hover { background: #eef4fd; }
+  .styleList button[aria-pressed=true] { background: #eaf2fd; font-weight: 600; }
+  .styleList button small { margin-left: auto; font-size: 11.5px; font-weight: 400; color: #52606d; }
+  .styleBtns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .styleBtns button, .styleNameRow button { height: 30px; font-size: 12.5px; }
+  .styleBtns button[hidden] { display: none; }
+  .styleNameRow { display: flex; gap: 6px; }
+  .styleNameRow[hidden] { display: none; }
+  .styleNameRow input { flex: 1; min-width: 0; height: 30px; font: inherit; font-size: 13px; padding: 0 6px; border: 1px solid #c9d1da; border-radius: 5px; }
+  .styleNameRow .go { background: #1a6be0; border-color: #1a6be0; color: #fff; font-weight: 600; }
+  .srow { display: grid; grid-template-columns: 104px 1fr; align-items: center; gap: 8px; font-size: 13px; color: #3e4c59; }
+  .srow input, .srow select { font: inherit; font-size: 13px; height: 28px; padding: 0 4px; border: 1px solid #c9d1da; border-radius: 5px; background: #fff; min-width: 0; }
+  .srow input[type=number] { width: 80px; }
+  .srow .withUnit { display: flex; align-items: center; gap: 6px; }
+  .srow .u { font-size: 12px; color: #7b8794; }
+  .srow[hidden], #scaleOther[hidden] { display: none; }
+  #scaleOther input { width: 80px; }
   #tbSet { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   #tbSet[disabled] { opacity: .45; }
   .choices { display: flex; gap: 8px; }
@@ -190,20 +223,10 @@
   </div>
   <form id="options" class="bar" autocomplete="off" aria-label="Dimension style">
     <button id="optGrip" class="grip" data-icon="grip" type="button" title="Drag to move the style bar: drop it on any side, or anywhere to let it float. Double-click to put it back on top."></button>
-    <label class="fld" data-icon="units" title="Units of the measurements and of the lengths on this row (the drawing itself is unchanged)"><select id="units" name="units" aria-label="Units"><option value="mm">mm</option><option value="in">inches</option></select></label>
-    <label class="fld" data-icon="layer" title="Layer the dimensions go on"><span id="layerSwatch" class="swatch"></span><select id="layer" name="layer" aria-label="Layer"></select></label>
-    <label class="fld" data-icon="font" title="Font"><input id="font" name="font" aria-label="Font"></label>
+    <label class="fld" title="The dimension style. On the list, ↑ and ↓ try each style on your drawing; Esc goes back."><span class="styleWord">Style</span><select id="styleSel" aria-label="Style"></select></label>
+    <button id="styleBtn" class="plainBtn" type="button" aria-controls="stylePanel" aria-expanded="false" title="Change the style's units, text and arrows, and save your own styles">Edit styles…</button>
     <span class="sep short"></span>
-    <label class="fld" data-icon="textSize" title="Text size"><input id="textSize" name="textSize" type="number" min="0" step="any" aria-label="Text size"></label>
-    <label class="fld" data-icon="decimals" title="Decimal places"><input id="decimals" name="decimals" type="number" min="0" max="4" step="1" aria-label="Decimal places"></label>
-    <label class="fld" data-icon="textTurn" title="Dimension text: along its line, or always horizontal (a dimension's own setting, in its text editor, overrides this)"><select id="textTurn" name="textTurn" aria-label="Text direction"><option value="aligned">Aligned</option><option value="h">Horizontal</option></select></label>
-    <label class="fld" data-icon="textPos" title="Dimension text: beside its line, or in the middle of it (a dimension's own setting, in its text editor, overrides this)"><select id="textPos" name="textPos" aria-label="Text place"><option value="above">Above</option><option value="inline">Inline</option></select></label>
-    <label class="fld" title="Arrowhead"><span id="arrowPic"></span><select id="arrowStyle" name="arrowStyle" aria-label="Arrowhead"></select></label>
-    <label class="fld" data-icon="arrow" title="Arrow length"><input id="arrow" name="arrow" type="number" min="0" step="any" aria-label="Arrow length"></label>
-    <label class="fld" data-icon="gap" title="Gap between the part and the extension lines"><input id="gap" name="gap" type="number" min="0" step="any" aria-label="Gap to part"></label>
-    <label class="fld" data-icon="extend" title="How far extension lines go past the dimension line"><input id="extend" name="extend" type="number" min="0" step="any" aria-label="Line overshoot"></label>
-    <label class="fld" data-icon="offset" title="Distance of Overall size dimensions from the part. A dimension line you drag keeps its place."><input id="offset" name="offset" type="number" min="0" step="any" aria-label="Overall offset"></label>
-    <span class="unit" id="unitLabel">mm</span>
+    <label class="fld" data-icon="layer" title="Layer the dimensions go on"><span id="layerSwatch" class="swatch"></span><select id="layer" name="layer" aria-label="Layer"></select></label>
     <textarea id="dims" name="dims" hidden></textarea>
     <input id="mirror" name="mirror" type="hidden" value="">
     <textarea id="tb" name="tb" hidden></textarea>
@@ -213,7 +236,7 @@
 <main>
   <div id="canvasWrap">
     <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
-    <div id="empty"><p>Drop a saved <span class="appName">LightBurn</span> project here, or click Open.</p></div>
+    <div id="empty"><p>Drop a saved <span class="appName">LightBurn</span> project here, or click Open.</p><svg id="emptyPreview" hidden role="img" aria-label="The example part dimensioned in this style"></svg></div>
     <div id="seltools" hidden>
       <button id="selEdit" type="button" title="Change the text (Enter, or double-click the dimension)">Edit text</button>
       <button id="selLeader" type="button" aria-pressed="false" hidden title="The note's leader (arrow) on or off">Leader</button>
@@ -226,6 +249,7 @@
       <div id="placeWrap" hidden>
         <div class="editRow"><span>Text</span><button type="button" class="pill sm" data-turn="style">Style</button><button type="button" class="pill sm" data-turn="aligned" title="Along the dimension line">Aligned</button><button type="button" class="pill sm" data-turn="h" title="Level, whatever the line's angle">Horizontal</button><button type="button" class="pill sm" data-turn="perp" title="Across the dimension line (along the radius, for an angle)">Perp.</button></div>
         <div class="editRow"><span>Place</span><button type="button" class="pill sm" data-pos="style">Style</button><button type="button" class="pill sm" data-pos="above" title="Beside the line, on the side away from the part">Above</button><button type="button" class="pill sm" data-pos="inline" title="In the middle of the line, in a break in it">Inline</button></div>
+        <div class="editRow" id="fitRow"><span>Fit</span><button type="button" class="pill sm" data-out="style">Style</button><button type="button" class="pill sm" data-out="0" title="Between the extension lines, even if it's wider than the space">Between</button><button type="button" class="pill sm" data-out="1">Out ←</button><button type="button" class="pill sm" data-out="2">Out →</button></div>
       </div>
       <label id="boxWrap" hidden><input id="editBoxChk" type="checkbox"> Box round the text</label>
       <p id="editHint" class="hint"></p>
@@ -257,6 +281,51 @@
       <p class="hint">Untick a field to leave it out. Your template, company, logo, name, units and tolerance are remembered; the rest comes from each project.</p>
       <div id="tbFields"></div>
     </fieldset>
+  </aside>
+
+  <aside id="stylePanel" class="sidePanel" hidden aria-label="Dimension style">
+    <div class="panelHead"><span data-icon="textSize"></span>Dimension style<span class="grow"></span>
+      <button id="styleClose" class="iconBtn" data-icon="close" type="button" title="Close"></button>
+    </div>
+    <details id="previewBox" class="previewBox"><summary>Example part</summary><svg id="stylePreview" role="img" aria-label="The example part dimensioned in this style"></svg></details>
+    <div id="styleList" class="styleList" role="group" aria-label="Styles"></div>
+    <div class="styleBtns">
+      <button id="styleSave" type="button" title="Keep these settings as a style of your own">Save as new…</button>
+      <button id="styleUpdate" type="button" hidden>Update</button>
+      <button id="styleRename" type="button" hidden>Rename…</button>
+      <button id="styleDelete" type="button" hidden>Delete</button>
+    </div>
+    <div id="styleNameRow" class="styleNameRow" hidden>
+      <input id="styleName" maxlength="60" aria-label="Style name" placeholder="Name">
+      <button id="styleNameOk" type="button" class="go">Save</button>
+      <button id="styleNameCancel" type="button">Cancel</button>
+    </div>
+    <p class="hint" id="styleHint">Changes show on your drawing as you make them. A dimension with its own text direction or place keeps it.</p>
+    <div class="setHead">Numbers</div>
+    <label class="srow">Units<select form="options" id="units" name="units"><option value="mm">mm</option><option value="in">inches</option></select></label>
+    <label class="srow" id="numbersRow" title="Decimal inches (3.938), fractions (3 15/16) or feet and inches (24'-3 1/2&quot;)">Written as<select form="options" id="numbers" name="numbers"><option value="decimal">Decimals</option><option value="frac">Fractions</option><option value="ftin">Feet and inches</option></select></label>
+    <label class="srow" id="decimalsRow">Decimals<input form="options" id="decimals" name="decimals" type="number" min="0" max="4" step="1"></label>
+    <label class="srow" id="fracRow">Round to<select form="options" id="frac" name="frac"><option value="1">1"</option><option value="2">1/2"</option><option value="4">1/4"</option><option value="8">1/8"</option><option value="16">1/16"</option><option value="32">1/32"</option><option value="64">1/64"</option></select></label>
+    <label class="srow" title="Angles always show decimal degrees">Angle decimals<input form="options" id="angleDecimals" name="angleDecimals" type="number" min="0" max="4" step="1"></label>
+    <label class="srow" title="The decimal mark, for lengths and angles">Decimal mark<select form="options" id="sep" name="sep"><option value=".">Point: 12.5</option><option value=",">Comma: 12,5</option></select></label>
+    <label class="srow" title="Zeros that say nothing can be left out: ASME leaves out the zero before the point in inches (.500), and zeros at the end in mm (12, 12.5)">Zeros<select form="options" id="zeros" name="zeros"><option value="">Keep all: 0.50</option><option value="lead">No leading zero: .50</option><option value="trail">No trailing zeros: 0.5</option><option value="both">Neither: .5</option></select></label>
+    <label class="srow" id="markRow" title="A unit mark after each number">Unit mark<select form="options" id="mark" name="mark"><option value="">None</option><option value="sym">"</option><option value="word">in</option></select></label>
+    <label class="srow" title="Model scale: the numbers show the full-size lengths the drawing stands for. Text, arrows and gaps stay their real size; angles stay in degrees.">Model scale<span class="withUnit"><select id="scalePick" aria-label="Model scale"></select><span id="scaleOther" class="withUnit" hidden>1 :<input form="options" id="scale" name="scale" type="number" min="0.01" max="10000" step="any" aria-label="Scale, 1 to"></span></span></label>
+    <div class="setHead">Text</div>
+    <label class="srow">Font<input form="options" id="font" name="font"></label>
+    <label class="srow">Size<span class="withUnit"><input form="options" id="textSize" name="textSize" type="number" min="0" step="any"><span class="u"></span></span></label>
+    <label class="srow" title="A dimension's own setting, in its text editor, overrides this">Direction<select form="options" id="textTurn" name="textTurn"><option value="aligned">Along the line</option><option value="h">Horizontal</option></select></label>
+    <label class="srow" title="A dimension's own setting, in its text editor, overrides this">Place<select form="options" id="textPos" name="textPos"><option value="above">Above the line</option><option value="inline">In the line</option></select></label>
+    <label class="srow" title="Text wider than the space between the extension lines: put past the end (right, or top), with the dimension line running on under it; or kept between. A dimension's own setting, in its text editor, overrides this">Too wide<select form="options" id="fit" name="fit"><option value="auto">Move it outside</option><option value="inside">Keep it between</option></select></label>
+    <div class="setHead">Arrows and lines</div>
+    <label class="srow">Arrowhead<span class="withUnit"><select form="options" id="arrowStyle" name="arrowStyle"></select><span id="arrowPic"></span></span></label>
+    <label class="srow" title="The arrowhead's length (the size of a dot or tick)">Arrow size<span class="withUnit"><input form="options" id="arrow" name="arrow" type="number" min="0" step="any"><span class="u"></span></span></label>
+    <label class="srow" title="Gap between the part and the extension lines">Gap to part<span class="withUnit"><input form="options" id="gap" name="gap" type="number" min="0" step="any"><span class="u"></span></span></label>
+    <label class="srow" title="How far extension lines go past the dimension line">Overshoot<span class="withUnit"><input form="options" id="extend" name="extend" type="number" min="0" step="any"><span class="u"></span></span></label>
+    <label class="srow" title="A cross at the centre of diameters and radii (left out on a circle smaller than the cross)">Centre mark<select form="options" id="centre" name="centre"><option value="">None</option><option value="mark">Cross</option><option value="lines">Cross and lines</option></select></label>
+    <label class="srow" id="centreSizeRow" title="How far each arm of the cross reaches from the centre">Mark size<span class="withUnit"><input form="options" id="centreSize" name="centreSize" type="number" min="0" step="any"><span class="u"></span></span></label>
+    <label class="srow" title="Distance of Overall size dimensions from the part. A dimension line you drag keeps its place.">Size offset<span class="withUnit"><input form="options" id="offset" name="offset" type="number" min="0" step="any"><span class="u"></span></span></label>
+    <p class="hint">Lengths in <span id="unitLabel">mm</span>, real size on the material.</p>
   </aside>
 </main>
 

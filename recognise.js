@@ -3,8 +3,11 @@
 //
 //   const r = recognise(drawing, options);   // drawing from readDrawing(), options as the form's
 //   r.dims     the dimensions found, in tool.js's format
-//   r.style    { units, gap, textSize, font, layer, arrowStyle, arrow, extend, decimals } as read
-//              from them (lengths in mm; a field is missing when no dimension showed it)
+//   r.style    { units, gap, textSize, font, layer, arrowStyle, arrow, extend, decimals, scale,
+//              numbers, frac, mark, sep, zeros, angleDecimals, centre, centreSize, fit, textTurn,
+//              textPos } as read from them (lengths in mm; a field is missing when no dimension
+//              showed it). The number format and the model scale come from the texts: the one that
+//              makes the most of them.
 //   r.items    indexes of drawing.items that are these dimensions (and a sent title block): leave
 //              them out of the part's drawing
 //   r.failed   tagged groups that no longer match a dimension (changed in LightBurn): left as drawing
@@ -14,7 +17,7 @@
 // for each kind, which shapes come first, then the arrowheads, then the text. A group only counts
 // when drawing the dimension read from it gives the group again, shape for shape, within 0.01 mm.
 
-import { DEFAULTS, TURNS, POSITIONS, UNITS, ARROW_STYLES, checkOptions, dimShapes, readTag, gapCode, value, withTextWidth, followEdge, LINE, PAD } from "./tool.js";
+import { DEFAULTS, TURNS, POSITIONS, UNITS, ARROW_STYLES, FRACS, SCALES, ZEROS, textGoesOut, checkOptions, dimShapes, readTag, gapCode, value, measure, withTextWidth, followEdge, LINE, PAD } from "./tool.js";
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -104,6 +107,28 @@ const bez = (g, t) => {
   return [0, 1].map((k) => u * u * u * g.a[k] + 3 * u * u * t * g.c0[k] + 3 * u * t * t * g.c1[k] + t * t * t * g.b[k]);
 };
 
+// A diameter's or radius's centre mark, drawn first: a level and an upright line of the same length
+// crossing at their middles, then (lines) four more along them from twice the arm outwards. Returns
+// the readings to try: [{ n: shapes it takes, centre, c, size }].
+function centreMarkOf(shapes) {
+  const [a, b] = shapes;
+  if (a?.kind !== "line2" || b?.kind !== "line2") return [];
+  const [a0, a1] = a.pts, [b0, b1] = b.pts;
+  if (Math.abs(a0[1] - a1[1]) > 1e-3 || Math.abs(b0[0] - b1[0]) > 1e-3) return [];
+  const c = mid(a0, a1), size = len(sub(a1, a0)) / 2;
+  if (!near(c, mid(b0, b1), 1e-3) || Math.abs(len(sub(b1, b0)) / 2 - size) > 1e-3 || size < 1e-6) return [];
+  let lines = 0;
+  for (const L of shapes.slice(2, 6)) {
+    if (L?.kind !== "line2") break;
+    const [p, q] = L.pts;
+    const level = Math.abs(p[1] - c[1]) < 1e-3 && Math.abs(q[1] - c[1]) < 1e-3, upright = Math.abs(p[0] - c[0]) < 1e-3 && Math.abs(q[0] - c[0]) < 1e-3;
+    if (!(level || upright) || Math.abs(Math.min(len(sub(p, c)), len(sub(q, c))) - 2 * size) > 1e-3) break;
+    lines++;
+  }
+  const mark = { n: 2, centre: "mark", c, size };
+  return lines === 4 ? [{ ...mark, n: 6, centre: "lines" }, mark] : [mark];
+}
+
 // ---------- the dimension read from a group: candidates per kind ----------
 
 // pre: the shapes before the arrowheads; tips: the arrowheads' tips in drawing order.
@@ -145,15 +170,18 @@ function linearCandidates(tag, pre, tips, S, offset) {
   }));
 }
 
-function circularCandidates(tag, pre, tips, S, circles, text) {
+function circularCandidates(tag, pre, tips, S, circles, text, markC = null) {
+  if (markC) circles = [...circles, ...[...tips, ...pre.flatMap((p) => p.pts)].map((q) => ({ c: markC, r: len(sub(q, markC)) })).filter((C) => C.r > 1e-6)];
   if (tag.across) return acrossCandidates(tag, pre, tips, circles, S);
   if (pre.length !== 1) return [];
   const P = pre[0], out = [];
   const one = tag.one ? { one: true } : {};
   const add_ = (c, r, at) => { if (r > 1e-6 && at) out.push({ type: tag.type, c, r, at, ...one }); };
-  // the radius the text shows (Ø16.00 -> 8), for when the circle itself isn't in the drawing
-  const shown = new RegExp(`${tag.type === "d" ? "Ø" : "R"}(\\d+(?:\\.\\d+)?)`).exec(text.str);
-  const rText = shown ? Number(shown[1]) * UNITS[tag.units] / (tag.type === "d" ? 2 : 1) : null;
+  // the radius the text shows (Ø16.00 -> 8, at the model scale), for when the circle itself isn't
+  // in the drawing; the scale isn't known yet for the first dimensions read, which get a second try
+  const sym = tag.type === "d" ? "Ø" : "R", at0 = text.str.indexOf(sym);
+  const shown = at0 < 0 ? NaN : numberIn(text.str.slice(at0 + 1));
+  const rText = Number.isFinite(shown) && shown > 0 ? shown * UNITS[tag.units] / (S.scale ?? 1) / (tag.type === "d" ? 2 : 1) : null;
   if (P.kind === "open3") { // outside: leader to `at`, then the shoulder
     for (const [S0] of leaderEnds(P.pts, S.textSize)) {
       const at = P.pts[1], w = unit(sub(at, S0));
@@ -326,13 +354,80 @@ function sameGroup(drawn, members) {
   return drawn.every((s) => { const j = members.findIndex((m, k) => !used.has(k) && sameMember(s, m)); if (j < 0) return false; used.add(j); return true; });
 }
 
-// The text: the measurement (at some number of decimals), text with the measurement in it (<>), or
-// text of its own. Returns { txt, decimals } (decimals undefined when the text doesn't show it).
-function textOf(d, str, units) {
+// The text: the measurement, text with the measurement in it (<>), or text of its own. Returns
+// { txt, decimals, scale, numbers, frac, mark }: the number format that gives the text (fields
+// undefined when the text doesn't show them). The tag says only mm or inches: the rest (decimals,
+// fractions or feet-inches, the unit mark and the model scale) is found by making the text again.
+// `prefer` (the style so far) is tried first, as short texts fit several formats.
+function textOf(d, str, units, prefer = {}) {
   if (d.type === "l") return { txt: str };
-  for (let n = 0; n <= 4; n++) if (str === value(d, n, units)) return { decimals: n };
-  for (let n = 4; n >= 0; n--) { const v = value(d, n, units); if (str.includes(v)) return { txt: str.replaceAll(v, "<>"), decimals: n }; }
+  if (d.type === "g") return angleTextOf(d, str, prefer);
+  const fmts = numberFormats(units, prefer, str);
+  const scales = d.type === "g" ? [1] : scalesFor(str, measure(d) / UNITS[units], prefer.scale);
+  const tidy = (f, scale) => ({ ...f, scale });
+  const all = [];
+  for (const scale of scales) for (const f of fmts) if (str === value(d, { ...f, units, scale })) all.push(tidy(f, scale));
+  if (all.length) return { ...all[0], all };
+  for (const scale of scales) for (const f of fmts) {
+    const v = value(d, { ...f, units, scale });
+    if (str.includes(v)) return { txt: str.replaceAll(v, "<>"), ...tidy(f, scale) };
+  }
   return { txt: str };
+}
+// An angle's text: its decimals, with the decimal mark and zeros the style has so far first.
+function angleTextOf(d, str, p) {
+  const seps = sepsFor(str, p), zs = zerosFor(str, p);
+  // every number of decimals that gives the text (45° with zeros left out fits them all)
+  for (const zeros of zs) for (const sep of seps) {
+    const all = [0, 1, 2, 3, 4].filter((n) => str === value(d, { angleDecimals: n, zeros, sep }));
+    if (all.length) return { angleDecimals: all.includes(p.angleDecimals) ? p.angleDecimals : all[0], zeros, sep, angleAll: all };
+  }
+  for (const n of [4, 3, 2, 1, 0]) { const f = { angleDecimals: n, zeros: p.zeros ?? "", sep: seps[0] }, v = value(d, f); if (str.includes(v)) return { txt: str.replaceAll(v, "<>"), ...f }; }
+  return { txt: str };
+}
+// The decimal marks a text could have: the one it shows, or (none shown) the style's first.
+function sepsFor(str, p) {
+  if (/\d,\d/.test(str)) return [","];
+  if (/\d\.\d|(^|[^\d])\.\d/.test(str)) return ["."];
+  return p.sep === "," ? [",", "."] : [".", ","];
+}
+// The ways of leaving out zeros a text could have, the style's first: a zero shown at the end
+// (12.50) or the start (0.5) wasn't left out.
+function zerosFor(str, p) {
+  const trail = /\d[.,]\d*0(\D|$)/.test(str), lead = /(^|[^\d])0[.,]\d/.test(str);
+  const ok = ZEROS.filter((z) => !(trail && (z === "trail" || z === "both")) && !(lead && (z === "lead" || z === "both")));
+  return [...ok.filter((z) => z === (p.zeros ?? "")), ...ok.filter((z) => z !== (p.zeros ?? ""))];
+}
+// Every number format for the units, the preferred one first. Decimals: most first for the
+// "includes" search (12.50 also contains 12.5). Zeros left out only where the text could show it.
+function numberFormats(units, p, str = "") {
+  const out = [], seps = sepsFor(str, p), zs = zerosFor(str, p);
+  for (let n = 4; n >= 0; n--) for (const mark of units === "mm" ? ["", "sym"] : ["", "sym", "word"]) for (const zeros of zs) for (const sep of seps) out.push({ numbers: "decimal", decimals: n, mark, zeros, sep });
+  if (units === "in") {
+    for (const frac of FRACS) for (const mark of ["sym", "", "word"]) out.push({ numbers: "frac", frac, mark });
+    for (const frac of FRACS) out.push({ numbers: "ftin", frac, mark: "" });
+  }
+  const same = (f) => f.numbers === (p.numbers ?? "decimal") && (f.numbers === "decimal" ? f.decimals === p.decimals && f.zeros === (p.zeros ?? "") && f.sep === (p.sep ?? ".") : f.frac === p.frac) && (f.numbers === "ftin" || f.mark === (p.mark ?? ""));
+  return [...out.filter(same), ...out.filter((f) => !same(f))];
+}
+// The model scales worth trying for a text: the preferred one, full size, the named scales, and
+// the ratio of the text's number to the length (rounded), when that's near them.
+// The first number in a text, in its units: 24'-3 1/2" -> 291.5, 3 15/16 -> 3.9375, 12.5 -> 12.5.
+function numberIn(str) {
+  let v = NaN, q;
+  if ((q = /(\d+)'-(\d+)(?: (\d+)\/(\d+))?"/.exec(str))) v = 12 * +q[1] + +q[2] + (q[3] ? q[3] / q[4] : 0);
+  else if ((q = /(\d+)'-(\d+)\/(\d+)"/.exec(str))) v = 12 * +q[1] + q[2] / q[3];
+  else if ((q = /(\d+) (\d+)\/(\d+)/.exec(str))) v = +q[1] + q[2] / q[3];
+  else if ((q = /(\d+)\/(\d+)/.exec(str))) v = q[1] / q[2];
+  else if ((q = /\d*[.,]?\d+/.exec(str))) v = +q[0].replace(",", ".");
+  return v;
+}
+function scalesFor(str, m, prefer) {
+  const v = numberIn(str);
+  const r = v / m, list = [prefer, 1, ...SCALES.map(([, s]) => s)];
+  if (Number.isFinite(r) && r > 0) list.push(Math.round(r), +r.toPrecision(3), +r.toPrecision(4));
+  const near = (s) => !Number.isFinite(r) || r <= 0 || Math.abs(s - r) <= 0.25 * r + 0.5 / Math.max(m, 1e-9);
+  return [...new Set(list.filter((s) => Number.isFinite(s) && s >= 0.01 && s <= 10000 && near(s)))];
 }
 
 // ---------- the whole project ----------
@@ -375,6 +470,41 @@ export function recognise(drawing, options = {}) {
   const offset = Number(options.offset ?? DEFAULTS.offset) * UNITS[units0];
   const circles = drawing.items.flatMap((i) => i.circles ?? []);
 
+  // Number formats: each length lists every format and scale that makes its text (2 1/2" is the
+  // same at 1/8" and 1/16"); the one that fits the most lengths becomes the style, the page's own
+  // first on a tie, then 1/16". Angles show only the decimals.
+  const FMT_KEYS = ["decimals", "scale", "numbers", "frac", "mark", "sep", "zeros", "angleDecimals", "angleAll"];
+  const fmtCount = new Map(); // key -> { f, n }
+  const dec = (f) => f.numbers === "decimal";
+  const fmtKey = (f) => JSON.stringify([f.numbers, dec(f) ? f.decimals : f.frac, f.numbers === "ftin" ? "" : f.mark, +Number(f.scale).toPrecision(9), dec(f) ? f.zeros ?? "" : "", dec(f) ? f.sep ?? "." : ""]);
+  const angleCount = new Map(); // angle decimals -> n; and the first angle's decimal mark and zeros
+  let angleFmt = null;
+  const ownKey = fmtKey(cur);
+  // Ties: the page's own format, then a named scale (or full size), the coarsest rounding (a finer
+  // one would show fractions somewhere), the roundest scale.
+  const named = (s) => s === 1 || SCALES.some(([, v]) => Math.abs(v - s) < 1e-9 * v);
+  const digits = (s) => String(+Number(s).toPrecision(9)).replace(/[.-]|^0+/g, "").replace(/0+$/, "").length;
+  // (then the page's decimal mark, no zeros left out, fewest decimals)
+  const rankOf = (e) => [e.n, fmtKey(e.f) === ownKey ? 1 : 0, named(e.f.scale) ? 1 : 0, dec(e.f) ? 0 : -e.f.frac, -digits(e.f.scale),
+    dec(e.f) && e.f.sep !== cur.sep ? 0 : 1, dec(e.f) && e.f.zeros ? 0 : 1, dec(e.f) ? -e.f.decimals : 0];
+  const better = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
+  const numberStyle = () => {
+    let best = null, rank = null;
+    for (const e of fmtCount.values()) { const r = rankOf(e); if (!best || better(r, rank)) { best = e; rank = r; } }
+    return best?.f ?? null;
+  };
+  const prefer = () => ({ ...cur, ...result.style, ...(numberStyle() ?? {}) });
+  const kept = [], retry = [];
+  const keep = (g, tag, found) => {
+    const { fmts, ...S } = found.S;
+    kept.push([g.index, found.d]); result.items.add(g.index);
+    for (const f of fmts ?? []) { const k = fmtKey(f), e = fmtCount.get(k); if (e) e.n++; else fmtCount.set(k, { f, n: 1 }); }
+    if (found.d.type === "g" && Number.isInteger(S.angleDecimals)) {
+      for (const n of S.angleAll ?? [S.angleDecimals]) angleCount.set(n, (angleCount.get(n) ?? 0) + 1);
+      angleFmt ??= { sep: S.sep, zeros: S.zeros };
+    }
+    for (const [k, v] of Object.entries(S)) if (v !== undefined && !(k === "gap" && tag.noGap) && !FMT_KEYS.includes(k)) result.style[k] ??= v;
+  };
   for (const g of drawing.tagged ?? []) {
     const tag = readTag(g.powerScale);
     if (!tag) continue; // a Power Scale someone set: ordinary drawing
@@ -384,8 +514,25 @@ export function recognise(drawing, options = {}) {
     if (tag.gap === undefined) tag.gap = cur.gap, tag.noGap = true;
     else if (gapCode(cur.gap) === gapCode(tag.gap)) tag.gap = cur.gap;
     const found = readOne(g, tag);
-    if (found) { result.dims.push(found.d); result.items.add(g.index); for (const [k, v] of Object.entries(found.S)) if (v !== undefined && !(k === "gap" && tag.noGap)) result.style[k] ??= v; }
-    else result.failed++;
+    if (found) keep(g, tag, found);
+    else retry.push([g, tag]);
+  }
+  // A dimension read before the others showed the scale (a radius whose circle isn't in the
+  // drawing is measured from its text) gets a second try with it.
+  for (const [g, tag] of retry) {
+    const found = numberStyle() && readOne(g, tag);
+    if (found) keep(g, tag, found); else result.failed++;
+  }
+  result.dims = kept.sort((a, b) => a[0] - b[0]).map(([, d]) => d);
+  const nf = numberStyle();
+  if (nf) {
+    Object.assign(result.style, { numbers: nf.numbers, scale: nf.scale });
+    if (nf.numbers === "decimal") Object.assign(result.style, { decimals: nf.decimals, sep: nf.sep, zeros: nf.zeros }); else result.style.frac = nf.frac;
+    if (nf.numbers !== "ftin") result.style.mark = nf.mark;
+  }
+  if (angleCount.size) { // the most usual (the page's own on a tie, then fewer)
+    result.style.angleDecimals = [...angleCount].sort((a, b) => b[1] - a[1] || (b[0] === cur.angleDecimals) - (a[0] === cur.angleDecimals) || a[0] - b[0])[0][0];
+    if (!nf || nf.numbers !== "decimal") Object.assign(result.style, angleFmt);
   }
   // The text's turn and place: the most usual becomes the style; the others stay on their dimension.
   const most = (k, allowed) => {
@@ -401,25 +548,51 @@ export function recognise(drawing, options = {}) {
     if (d.turn !== undefined && d.turn === (turn ?? cur.textTurn)) delete d.turn;
     if (d.pos !== undefined && d.pos === (pos ?? cur.textPos)) delete d.pos;
   }
+  fitStyle();
   sharedEnds(result.dims);
   return result;
+
+  // Text too wide for its dimension: outside by itself (fit auto) or kept between (inside). Read
+  // back, such a dimension says which: kept between is out 0, past the end auto picks is out as
+  // auto would draw it. All one way: that's the style, and the overrides go.
+  function fitStyle() {
+    const lin = result.dims.filter((d) => "hva".includes(d.type));
+    if (!lin.length) return;
+    let o;
+    try {
+      const st = { ...cur, ...result.style }, U = UNITS[st.units] ?? 1;
+      o = checkOptions({ ...options, ...st, dims: "[]", fit: "auto", textSize: st.textSize / U, arrow: st.arrow / U, gap: st.gap / U, extend: st.extend / U, centreSize: st.centreSize / U, offset: offset / U, scale: st.scale });
+    } catch { return; }
+    const shapesOf = (d) => { try { return JSON.stringify(dimShapes(o, d)); } catch { return null; } };
+    const plain = (d) => { const { out: _o, ...e } = d; return e; };
+    const kept = lin.filter((d) => d.out === 0 && textGoesOut(o, plain(d)));
+    const auto = lin.filter((d) => d.out === undefined ? textGoesOut(o, d) : d.out > 0 && shapesOf(d) === shapesOf(plain(d)));
+    if (kept.length && !auto.length) { result.style.fit = "inside"; for (const d of lin) if (d.out === 0) delete d.out; }
+    else if (auto.length && !kept.length) { result.style.fit = "auto"; for (const d of auto) delete d.out; }
+    for (const d of lin) if (d.out === 0 && !textGoesOut(o, plain(d))) delete d.out; // fits anyway
+  }
 
   function readOne(g, tag) {
     const ms = g.members, text = ms[ms.length - 1];
     if (!text || text.type !== "Text" || ms.slice(0, -1).some((m) => m.type !== "Path")) return null;
     const layer = text.layer;
     if (ms.some((m) => m.layer !== layer)) return null;
-    const shapes = ms.slice(0, -1).map(shapeOf);
+    const all = ms.slice(0, -1).map(shapeOf);
+    let frozen = null;
     const counts = tag.text ? [0] : { h: [2, 1, 0], v: [2, 1, 0], a: [2, 1, 0], d: [2, 1, 0], r: [2, 1, 0], g: [2, 0], l: [1, 0] }[tag.type];
-    for (const k of counts) {
+    // a diameter or radius may start with its centre mark; without one, either the style has none
+    // or the circle is too small for it (tried in that order: the second says the style has none)
+    const marks = "dr".includes(tag.type) ? [...centreMarkOf(all), { n: 0 }, { n: 0, centre: "" }] : [{ n: 0 }];
+    for (const mk of marks) for (const k of counts) {
+      const shapes = all.slice(mk.n);
       if (k > shapes.length) continue;
       const heads = shapes.slice(shapes.length - k).map(headOf);
       if (heads.some((h) => !h) || heads.some((h) => h.style !== heads[0]?.style || Math.abs(h.L - heads[0].L) > 1e-3)) continue;
       const pre = shapes.slice(0, shapes.length - k), tips = heads.map((h) => h.tip);
-      const S = { units: tag.units, gap: tag.gap, textSize: text.size, font: text.font, layer, arrowStyle: k ? heads[0].style : "none", arrow: k ? heads[0].L : undefined };
+      const S = { units: tag.units, gap: tag.gap, textSize: text.size, font: text.font, layer, arrowStyle: k ? heads[0].style : "none", arrow: k ? heads[0].L : undefined, centre: mk.centre, centreSize: mk.size };
       const cands = tag.type === "l" ? leaderCandidates(tag, pre, tips, S, text)
         : tag.type === "g" ? angularCandidates(tag, pre, tips, S)
-        : tag.type === "d" || tag.type === "r" ? circularCandidates(tag, pre, tips, { ...S, arrowNow: cur.arrow }, circles, text)
+        : tag.type === "d" || tag.type === "r" ? circularCandidates(tag, pre, tips, { ...S, arrowNow: cur.arrow, scale: numberStyle()?.scale ?? cur.scale }, circles, text, mk.c)
         : linearCandidates(tag, pre, tips, S, offset);
       // the text can be turned and inline: try each (the page's own style first, as some look
       // alike), preferring one that needs no move (`to`)
@@ -430,16 +603,27 @@ export function recognise(drawing, options = {}) {
         const ways = !hvag ? [c] : (inline ? ["inline"] : [cur.textPos, ...POSITIONS.filter((x) => x !== cur.textPos)])
           .flatMap((pos) => turns.map((turn) => ({ ...c, turn, pos })));
         let moved = null;
-        // arrows kept inside a short dimension (a chain's piece) look different: try that too
-        for (const w of [...ways, ...("hva".includes(tag.type) ? ways.map((w) => ({ ...w, inside: true })) : [])]) {
-          const found = tryOne(w, S, text, ms);
-          if (found && !found.d.to) return found;
-          moved ??= found;
+        // arrows kept inside a short dimension (a chain's piece) look different: try that too; then
+        // text that doesn't fit kept between the lines (out 0) or put past either end (out 1, 2)
+        const lin = "hva".includes(tag.type), base = [...ways, ...(lin ? ways.map((w) => ({ ...w, inside: true })) : [])];
+        for (const list of [base, lin ? [0, 1, 2].flatMap((out) => base.map((w) => ({ ...w, out }))) : []]) {
+          for (const w of list) {
+            const found = tryOne(w, S, text, ms);
+            if (found && !found.d.to) { moved = found; break; }
+            moved ??= found;
+          }
+          if (moved && !moved.d.to) break;
         }
-        if (moved) return moved;
+        if (!moved) continue;
+        // A candidate whose text is the live measurement (or has it in it, <>) is the one; one that
+        // only fits by keeping the text as it is (another radius, its text frozen) waits until no
+        // candidate shows the measurement.
+        const t = moved.d.txt;
+        if (moved.d.type === "l" || t === undefined || t.includes("<>")) return moved;
+        frozen ??= moved;
       }
     }
-    return null;
+    return frozen;
   }
 
   // Draw candidate d with the style read so far (the current options where the group doesn't
@@ -450,15 +634,19 @@ export function recognise(drawing, options = {}) {
     // lengths as the form shows them: 4 decimals in the dimension's units (read from the drawing,
     // they carry rounding that could tip "room for the arrows inside" the other way)
     const round = (v) => v === undefined ? undefined : Math.round((v / U) * 1e4) / 1e4 * U;
-    const S = { ...S0, arrow: round(S0.arrow), extend: round(extend) };
-    const t = textOf(d0, text.str, S.units);
+    const S = { ...S0, arrow: round(S0.arrow), extend: round(extend), centreSize: round(S0.centreSize) };
+    const P = prefer(), t = textOf(d0, text.str, S.units, P);
     const d = { ...d0 };
     if (t.txt !== undefined) d.txt = t.txt;
     let o; // a candidate whose lengths are out of range isn't the one
     try {
       o = checkOptions({
         ...options, dims: "[]", units: S.units, layer: S.layer, font: S.font, arrowStyle: S.arrowStyle,
-        decimals: t.decimals ?? cur.decimals, textSize: S.textSize / U, gap: S.gap / U,
+        decimals: t.decimals ?? P.decimals, scale: t.scale ?? P.scale,
+        numbers: S.units === "in" ? t.numbers ?? P.numbers : "decimal", frac: t.frac ?? P.frac, mark: t.mark ?? P.mark,
+        sep: t.sep ?? P.sep, zeros: t.zeros ?? P.zeros, angleDecimals: t.angleDecimals ?? P.angleDecimals,
+        centre: S.centre ?? P.centre, centreSize: (S.centreSize ?? P.centreSize) / U, fit: P.fit,
+        textSize: S.textSize / U, gap: S.gap / U,
         arrow: (S.arrow ?? cur.arrow) / U, extend: (S.extend ?? cur.extend) / U, offset: offset / U,
       });
     } catch { return null; }
@@ -481,6 +669,7 @@ export function recognise(drawing, options = {}) {
       }
     } catch { return null; }
     if (!sameGroup(drawn.map(asMember), members)) return null;
-    return { d, S: { ...S, decimals: t.decimals } };
+    // a centre mark's size only says something when the mark is drawn
+    return { d, S: { ...S, centreSize: S.centre ? S.centreSize : undefined, decimals: t.decimals, scale: t.scale, numbers: t.numbers, frac: t.frac, mark: t.mark, sep: t.sep, zeros: t.zeros, angleDecimals: t.angleDecimals, angleAll: t.angleAll, fmts: t.all } };
   }
 }

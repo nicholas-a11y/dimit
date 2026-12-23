@@ -10,8 +10,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
 
 - **Top row:** Open and Page on the left; **Title block**, **PDF**, **Send** and **Help** on the right.
 - **Second row:** the dimension tools, **Undo** (while you're placing a dimension it takes back the last click), **Clear** (removes every dimension, after asking) and **Fit** (F).
-- **Third row: the dimension style.** Units, layer, font, text size, decimals, the text's direction and place, arrow length, gap to the part, line overshoot and the offset of Overall size, in the chosen units, and the arrowhead: arrow, dot, tick, short, open, thin or thinner arrow, or none (for every dimension and leader; the arrow length sets the size of a dot or tick, and only arrows turn to point in from outside when a dimension is too short for them). Hover a field for its name. The part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default); the swatch beside Layer shows the dimensions' colour. The limits and the rest of the detail are under **The style row** below.
-  - **Move it:** drag the six dots at its left end. Drop it at the top or bottom of the drawing for a row, at the left or right edge for a column with each field's name, or anywhere else to let it float; a blue outline shows where it will dock. Double-click the dots to put it back on top. With the dots focused (Tab), the arrow keys dock it to that side. Its place is remembered.
+- **Third row: the dimension style and layer.** **Style** picks a whole style: with the list focused, **↑** and **↓** try each one on your drawing and **Esc** puts back the one you had. **Edit styles…** opens the Style panel beside the drawing: units, font, text size, decimals, the text's direction and place, the arrowhead (arrow, dot, tick, short, open, thin or thinner arrow, or none; only arrows turn to point in from outside when a dimension is too short for them), arrow size, gap to the part, line overshoot and the offset of Overall size. Changes show on the drawing at once. **Layer** sets the dimensions' layer; the part and the dimensions show in their layers' colours, as in LightBurn (T1 orange by default). The detail is under **Styles** below.
 - **Help** shows the steps as picture cards. **Open in its own window** shows the same steps on a page of their own (`help.html`).
 
 1. In LightBurn, save the project. Drop the `.lbrn2` file anywhere on the tool, or click **Open**. The file's name shows in the browser tab. MillMage projects (`.mage`) open too. The page starts empty; to try it without a project, use **Click here to load a demo project** at the bottom of Help (or open the page with `#demo` at the end of its address).
@@ -27,7 +26,7 @@ The toolbar, the snap bar and the main buttons are pictures with a short word, s
    - While you place a dimension it's shown faded, so you can see the result before the last click. Scroll to zoom and drag to pan (with any button). **Esc** (or a right-click without dragging) cancels the current pick (press it again to go back to Select, and again to clear the selection; one more right-click then takes up the last tool again, as Rhino repeats the last command), **Ctrl+Z** undoes, **Ctrl+Y** redoes (on a Mac **⌘Z** and **⇧⌘Z**, and the page names the Mac keys there) and **F** fits the view.
 3. **Change a dimension in Select mode (S, or Esc).** Hover over a dimension and click it. Handles appear, with a small **Edit text / Delete** toolbar beside it:
    - Drag a handle to move it: the end points (they snap), the dimension line or arc, or the text. Text moved past the end of a dimension line takes the line with it.
-   - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line; **Esc** cancels the edit. For a linear or angle dimension the editor also sets the text's direction (**Aligned** with the line, **Horizontal**, or **Perp.**, across it) and place (**Above** the line or **Inline**, in a break in it), for that dimension alone; **Style** follows the style row.
+   - Double-click the dimension, press **Enter** or click **Edit text** to change its text. `<>` stands for the measured value, so `4× <> THRU` shows `4× Ø6.0 THRU`. Clear it (or leave just `<>`) to go back to the plain measurement. **Shift+Enter** gives a second line; **Esc** cancels the edit. For a linear or angle dimension the editor also sets the text's direction (**Aligned** with the line, **Horizontal**, or **Perp.**, across it) and place (**Above** the line or **Inline**, in a break in it), and for a linear one where text too wide for it goes (**Fit**: **Between** the extension lines, or **Out** past either end; the arrows show which), for that dimension alone; **Style** follows the style.
    - **Delete** removes it (Ctrl+Z brings it back).
    - A selected note also shows **Leader** and **Box**: they add or take away its leader and its box.
 4. **Hold Shift and click Send to LightBurn** (top right). Keep holding Shift for a moment. In LightBurn, a click without Shift is refused, because the import would centre the dimensions on the bed. **LightBurn 2.3** can keep a file's coordinates without Shift: the first time you click Send without Shift, the page shows how to tick **Keep the file's coordinates** for this tool in **Web Tools > Manage Web Tools > Advanced**; once that's ticked, a plain click sends (Shift still works). The page knows 2.3 from LightBurn's browser and remembers the choice; LightBurn 2.2 and MillMage work as before. In an ordinary browser the button reads **Download .lbrn2**: it saves the file, which you then import in LightBurn with Shift held.
@@ -77,39 +76,55 @@ Click **Title block** at the top. It turns the title block on and opens its pane
 - **Also send it to LightBurn** adds the frame and title block to the file, as one more group on the dimensions' layer. The part keeps its true size, so at 1:2 the frame is twice the paper size. The frame may reach past the edge of your bed; it's on a tool layer, so it isn't cut.
 - The logo shows on the page only. LightBurn only accepts images on C layers, and the frame is on a tool layer, so the logo isn't sent.
 
-### The style row
+### Styles
+
+The built-in styles are **Dimit** (the default below), **ISO (decimal comma)** (text along the line and above it, `12,5`, no zeros that say nothing), **ASME (level text in the line)** (level text in a break in the line, `12.5`, no trailing zeros), **Inches** (3 decimals with no zero before the point, `.500`, as ASME writes inches), **Woodwork (fractions)** (inches to 1/16", with "), **Ticks** (architect's ticks, whole mm), **Small, for engraving** (3 mm text, dots), and **HO**, **N** and **O model plans** (scale feet and inches at 1:87.1, 1:160 and 1:48, to the inch, with ticks). Built-in styles never change: change a field and the list shows **Dimit (changed)**; **Save as new…** keeps it as a style of your own, under **My styles**, where you can rename, update or delete it. Your styles are kept in this browser. Opening a project with dimensions from this tool takes on their style; if it isn't one of the list, the list says **From this project**.
+
+At the top of the Style panel, **Example part** shows the example part with one of each kind of dimension in the style you're editing, and changes as you change it (as Rhino shows an annotation style). It's open while your drawing has no dimensions yet; before you open a project, the example is drawn large in the drawing area instead.
+
+**Layer** is on the style row, not in the style: it goes with the project.
 
 | Field | What it sets | Default | Range |
 | --- | --- | --- | --- |
-| Units | mm or inches for the numbers on the dimensions and for the lengths on this row (see **Units** below) | mm | |
+| Units | mm or inches for the numbers on the dimensions and for the style's lengths (see **Units** below) | mm | |
 | Layer | The layer the dimensions (and a sent title block) go on: T1, T2 or C00–C29. The swatch shows its LightBurn colour. | T1 | |
 | Font | Any font name. LightBurn uses it if it's installed; otherwise LightBurn's default font. The PDF always uses Helvetica. | Arial | |
 | Text size | Height of the text (the font size) | 5 mm | 0.5–100 mm |
-| Decimals | Decimal places on lengths and angles | 1 | 0–4 |
+| Written as | Inches only: **Decimals** (`3.938`), **Fractions** (`3 15/16`) or **Feet and inches** (`24'-3 1/2"`; under a foot `0'-5"`) | Decimals | |
+| Decimals | Decimal places on lengths (decimals only) | 1 | 0–4 |
+| Angle decimals | Decimal places on angles (always decimal degrees) | 1 | 0–4 |
+| Decimal mark | **Point** (`12.5`) or **Comma** (`12,5`), on lengths and angles | point | |
+| Zeros | Zeros that say nothing left out: **Keep all** (`0.50`), **No leading zero** (`.50`, ASME inches), **No trailing zeros** (`0.5`, `12`: ASME and ISO mm), **Neither** (`.5`) | keep all | |
+| Round to | Fractions and feet and inches: the nearest 1", 1/2" … 1/64" (fractions reduced: 8/16 shows as 1/2) | 1/16" | |
+| Unit mark | After each number: none, `"` or ` in` for inches, ` mm` for mm. Feet and inches always show `'` and `"`. Plain ASCII marks, which every font has | none | |
+| Model scale | The numbers show the full-size lengths the drawing stands for: full size (1:1), HO (1:87.1, 3.5 mm to the foot), N 1:160, O 1:48, S 1:64, OO 1:76.2 (4 mm to the foot), TT 1:120, Z 1:220, G 1:22.5, or Other… (1:0.01 to 1:10000; below 1, an enlarged drawing). Text size, arrows, gaps and offsets stay their real size on the material, and angles stay in degrees | 1:1 | |
 | Text direction | Linear and angle dimensions' text: **Aligned** with the line, or **Horizontal** whatever the line's angle (level text moves clear of the line, on the side away from the part) | Aligned | |
-| Text place | **Above** the line, or **Inline**: in the middle of the line, in a break in it (text wider than the dimension stays beside it). Aligned and Above is the ISO convention; Horizontal and Inline is ASME's | Above | |
+| Text place | **Above** the line, or **Inline**: in the middle of the line, in a break in it. Aligned and Above is the ISO convention; Horizontal and Inline is ASME's | Above | |
+| Too wide | Text wider than the space between the extension lines: **Move it outside** puts it just past the end on the right (or the top), with the dimension line running on under it, as a draughtsman would; **Keep it between** leaves it in the middle (an inline text then sits beside the line). A chain moves text out only at its two ends; between neighbours it keeps the second row. A dimension's own **Fit** in its text editor (Between, or Out past either end) overrides this; dragging the text puts it where you drop it | Move it outside | |
 | Arrowhead | Arrow, dot, tick, short, open, thin, thinner or none (the picture beside it shows the choice) | arrow | |
 | Arrow length | Length of an arrowhead (or the size of a dot or tick) | 3 mm | 0–50 mm |
 | Gap | Space between the part and the start of the extension lines | 2 mm | 0–50 mm |
 | Overshoot | How far extension lines go past the dimension line | 2 mm | 0–50 mm |
 | Overall offset | Distance of **Size** dimensions from the part; a Size dimension you've dragged keeps its place | 5 mm | 0–1000 mm |
+| Centre mark | On diameters and radii: **None**, **Cross** (a small cross at the centre), or **Cross and lines** (the cross's lines also run on across the circle and past it). Left out on a circle smaller than the cross | Cross | |
+| Mark size | How far each arm of the cross reaches from the centre | 2.5 mm | 0–100 mm |
 
 The ranges are given in mm; in inches they're the same lengths. Every field applies to all the dimensions at once, and the page remembers them for next time.
 
 ## What it makes
 
 - Each dimension is a **group** of lines, arcs, closed arrowheads and editable text, so you can move or delete it as one in LightBurn.
-- **A tag in its Power Scale.** Each group's Power Scale (Shape Properties) is set just under 100%, between 99.0001 and 99.3152, and a sent title block's to 99.9999. That number is how the tool finds its dimensions again in a saved project: it says only what the drawing can't show (the kind of dimension, the units and, for those with extension lines, the gap to the part); the rest is read from the lines and the text. On a tool layer (T1, the default) Power Scale does nothing; on a cut or engrave layer it's less than 1% below full power. Leave it as it is if you want the dimensions to open as dimensions again; changing it turns that one back into plain drawing.
+- **A tag in its Power Scale.** Each group's Power Scale (Shape Properties) is set just under 100%, between 99.0001 and 99.3152, and a sent title block's to 99.9999. That number is how the tool finds its dimensions again in a saved project: it says only what the drawing can't show (the kind of dimension, the units and, for those with extension lines, the gap to the part); the rest is read from the lines and the text, including the number format, the model scale, the centre marks and where text that didn't fit went. On a tool layer (T1, the default) Power Scale does nothing; on a cut or engrave layer it's less than 1% below full power. Leave it as it is if you want the dimensions to open as dimensions again; changing it turns that one back into plain drawing.
 - **Layer:** T1 by default, so dimensions are never cut or engraved unless you enable that layer. Any C-layer or T2 can be chosen.
-- **Style:** text 5 mm Arial, 1 decimal, 3 mm arrows, a 2 mm gap to the part, 2 mm overshoot and Size dimensions 5 mm from the part. All of these can be changed, and the page remembers your style.
-- **Units:** mm or inches, numbers only (`80.0`, `Ø8.0`, `R6.0`, or `3.150`, `Ø0.315`, `R0.236`), and degrees for angles (`45.0°`). Choose with **Units** at the start of the style row. Switching converts the style's lengths (text size, arrow, gap, overshoot, offset) and sets 3 decimals for inches or 1 for mm. The drawing itself doesn't change: LightBurn files are always in mm.
+- **Style:** text 5 mm Arial, 1 decimal, 3 mm arrows, a 2 mm gap to the part, 2 mm overshoot, Size dimensions 5 mm from the part, a centre cross on diameters and radii, and text that doesn't fit moved outside. All of these can be changed, and the page remembers your style.
+- **Units:** mm or inches (`80.0`, `Ø8.0`, `R6.0`, or `3.150`, `Ø0.315`, `R0.236`; with a unit mark if you choose one), inches also as fractions (`3 15/16"`) or feet and inches (`24'-3"`), at full size or a model scale, and degrees for angles (`45.0°`). Choose with **Units** in the Style panel (**Edit styles…**), or pick a style that uses them. Switching converts the style's lengths (text size, arrow, gap, overshoot, offset) and sets 3 decimals for inches or 1 for mm. The drawing itself doesn't change: LightBurn files are always in mm.
   - The choice is remembered. A LightBurn project file doesn't say which units LightBurn shows, so on a first visit the tool starts in mm, unless the web tool entry's **User agent suffix** (Web Tools > Manage User Tools) contains `units=in`.
 
 ## Privacy
 
 Your files never leave your computer. Everything happens in the page, in your browser: the project you open is read there, and the file you send goes straight from the page to LightBurn or MillMage (or to your Downloads folder in an ordinary browser). Only the page itself comes from the website. It uploads nothing, makes no other network requests, and has no analytics or cookies.
 
-The browser remembers your style, snap settings, toolbar position and title block (including its logo) on your computer, for next time. Clearing the site's data in your browser removes them.
+The browser remembers your style, your own styles, snap settings and title block (including its logo) on your computer, for next time. Clearing the site's data in your browser removes them.
 
 ## Files
 
@@ -125,6 +140,7 @@ The browser remembers your style, snap settings, toolbar position and title bloc
 | `icons.js` | The toolbar, snap, style and button pictures (line drawings on a 32 × 32 grid). |
 | `favicon.svg`, `apple-touch-icon.png` | The page's icon: a part with a dimension above it, in the LightBurn tool layer's orange. |
 | `help.js`, `help.html` | The step-by-step help: picture cards shown in the Help window and on a page of their own. |
+| `styles.js` | The named styles: the built-in ones, the user's own (kept in the browser), and matching the fields to a style. |
 | `titleblock.js` | The drawing sheet: page sizes, title block templates and fields, the scale, and the layout used by the page and the file. |
 | `sample-part.js` | The demo part, loaded from the link in Help. |
 | `lib/` | The library that writes and checks `.lbrn2` files. |

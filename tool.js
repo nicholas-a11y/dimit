@@ -30,6 +30,9 @@
 //        make several lines.
 //   to   [dx, dy]: the text moved by this much from its usual place (h, v, a, g)
 //   inside  true: the arrows stay inside, however short the dimension (h, v, a; a chain's pieces)
+//   out  where the text goes when it doesn't fit between the extension lines (h, v, a): 0 between them
+//        anyway, 1 outside past p1's end, 2 past p2's end. Absent: options.fit ("auto" puts text too
+//        wide for its dimension outside, past the end on the right, or the top; "inside" keeps it).
 //   skip 1 or 2: leave out the extension line at p1 or p2 (h, v, a), and a tick or dot there: the
 //        neighbouring piece of a chain draws the one they share. Set by shareJoints, not kept.
 //   turn the text's turn (h, v, a, g): "aligned" along the dimension line, "h" level, "perp" across
@@ -60,6 +63,7 @@ export const SAMPLE_DIMS = [
   { type: "a", p1: [95, 95], p2: [115, 115], at: [96, 123] },
   { type: "g", l1: [[95, 95], [115, 95]], l2: [[95, 95], [115, 115]], at: [109, 99] },
   { type: "l", p: [140, 118], at: [148, 128], txt: "Check and sand any rough edges" },
+  { type: "h", p1: [70, 78], p2: [73, 78], at: [71.5, 69] },
 ];
 
 // The colour LightBurn shows each layer in: C00-C29, then T1 and T2.
@@ -89,6 +93,16 @@ export const DEFAULTS = {
   layer: 30,        // T1: never cut or engraved unless the user enables it
   textSize: 5,      // mm (font size, as LightBurn's H)
   decimals: 1,
+  scale: 1,         // model scale: the numbers show lengths × scale (1:87.1 shows a 10 mm line as 871 mm)
+  numbers: "decimal", // inches only: "decimal", "frac" (3 15/16) or "ftin" (feet and inches, 24'-3 1/2")
+  frac: 16,         // fractions and feet-inches: round to 1/frac inch (1 = whole inches)
+  mark: "",         // unit mark after the number: "" none, "sym" (" for inches, mm), "word" (in, mm)
+  sep: ".",         // decimal mark: "." or ","
+  zeros: "",        // zeros left out: "" none, "lead" (.5), "trail" (12, 12.5), "both"
+  angleDecimals: 1,
+  centre: "mark",   // centre mark on diameters and radii: "" none, "mark" (a cross), "lines" (and lines across)
+  centreSize: 2.5,  // the cross's arm, from the centre, mm
+  fit: "auto",      // text too wide for its dimension: "auto" goes outside, "inside" stays between
   font: "Arial",
   arrow: 3,         // arrowhead length, mm (the size of a dot or tick)
   arrowStyle: "arrow", // one of ARROW_STYLES
@@ -167,9 +181,29 @@ function check(o) {
     if (d.edge !== undefined && (!["h", "v"].includes(d.type) || !Number.isFinite(d.edge))) throw bad("edge must be a number, on a horizontal or vertical dimension");
     if (d.inside !== undefined && (d.inside !== true || !"hva".includes(d.type))) throw bad("inside must be true, on a linear dimension");
     if (d.skip !== undefined && (![1, 2].includes(d.skip) || !"hva".includes(d.type))) throw bad("skip must be 1 or 2, on a linear dimension");
+    if (d.out !== undefined && (![0, 1, 2].includes(d.out) || !"hva".includes(d.type))) throw bad("out must be 0, 1 or 2, on a linear dimension");
   });
   const units = String(o.units ?? "mm");
   if (!UNITS[units]) throw new Error("units must be mm or in");
+  const scale = Number(o.scale ?? 1);
+  if (!Number.isFinite(scale) || scale < 0.01 || scale > 10000) throw new Error("scale must be a number from 0.01 to 10000 (1 is full size)");
+  const numbers = String(o.numbers ?? "decimal");
+  if (!NUMBERS.includes(numbers)) throw new Error("numbers must be decimal, frac or ftin");
+  if (numbers !== "decimal" && units !== "in") throw new Error("fractions and feet-inches need units in");
+  const frac = Number(o.frac ?? 16);
+  if (!FRACS.includes(frac)) throw new Error(`frac must be one of ${FRACS.join(", ")}`);
+  const mark = String(o.mark ?? "");
+  if (!MARKS.includes(mark)) throw new Error('mark must be "", sym or word');
+  const sep = String(o.sep ?? ".");
+  if (!SEPS.includes(sep)) throw new Error('sep must be "." or ","');
+  const zeros = String(o.zeros ?? "");
+  if (!ZEROS.includes(zeros)) throw new Error('zeros must be "", lead, trail or both');
+  const angleDecimals = n("angleDecimals", 0, 4);
+  if (!Number.isInteger(angleDecimals)) throw new Error("angleDecimals must be a whole number from 0 to 4");
+  const centre = String(o.centre ?? "");
+  if (!CENTRES.includes(centre)) throw new Error('centre must be "", mark or lines');
+  const fit = String(o.fit ?? "auto");
+  if (!FITS.includes(fit)) throw new Error("fit must be auto or inside");
   // a length option in the chosen units, checked and returned in mm
   const mm = (k, min, max) => {
     const v = Number(o[k]) * UNITS[units], r = (x) => +(x / UNITS[units]).toFixed(4);
@@ -191,8 +225,8 @@ function check(o) {
   const mirror = String(o.mirror ?? "");
   if (!["", "x", "y", "xy"].includes(mirror)) throw new Error('mirror must be "", "x", "y" or "xy"');
   return {
-    layer: lay, decimals, units, font, dims, arrowStyle, textTurn, textPos, tb, mirror,
-    textSize: mm("textSize", 0.5, 100), arrow: mm("arrow", 0, 50), gap: mm("gap", 0, 50), extend: mm("extend", 0, 50),
+    layer: lay, decimals, units, scale, numbers, frac, mark, sep, zeros, angleDecimals, centre, fit, font, dims, arrowStyle, textTurn, textPos, tb, mirror,
+    textSize: mm("textSize", 0.5, 100), arrow: mm("arrow", 0, 50), gap: mm("gap", 0, 50), extend: mm("extend", 0, 50), centreSize: mm("centreSize", 0, 100),
   };
 }
 
@@ -243,9 +277,50 @@ export function measure(d) {
   return Math.abs(dot(sub(d.p2, d.p1), u));
 }
 
-/** The measurement as shown: the value (lengths in `units`), with Ø, R or °. Empty for a leader. */
-export const value = (d, decimals, units = "mm") =>
-  d.type === "l" ? "" : (d.type === "d" ? "Ø" : d.type === "r" ? "R" : "") + format(measure(d) / (d.type === "g" ? 1 : UNITS[units]), decimals) + (d.type === "g" ? "°" : "");
+export const NUMBERS = ["decimal", "frac", "ftin"], FRACS = [1, 2, 4, 8, 16, 32, 64], MARKS = ["", "sym", "word"];
+export const SEPS = [".", ","], ZEROS = ["", "lead", "trail", "both"], CENTRES = ["", "mark", "lines"], FITS = ["auto", "inside"];
+/** A decimal number with the style's decimal mark and zeros left out: 0.50 -> .5 (both), 12,0 -> 12 (trail). */
+export function decimalText(v, decimals, f = {}) {
+  let s = format(v, decimals);
+  if ((f.zeros === "trail" || f.zeros === "both") && s.includes(".")) s = s.replace(/\.?0+$/, "");
+  if ((f.zeros === "lead" || f.zeros === "both") && /^-?0\.\d/.test(s)) s = s.replace("0.", ".");
+  if (s === "" || s === "-") s = "0";
+  return f.sep === "," ? s.replace(".", ",") : s;
+}
+// The model scales offered by name: the prototype length per model length. HO and OO are defined
+// as 3.5 mm and 4 mm to the foot, so their ratios aren't round.
+export const SCALES = [["HO", 304.8 / 3.5], ["N", 160], ["O", 48], ["S", 64], ["OO", 304.8 / 4], ["TT", 120], ["Z", 220], ["G", 22.5]];
+
+// A whole number of 1/den: "3 15/16", "1/2", "4" (fractions reduced).
+function fracText(n, den) {
+  const whole = Math.floor(n / den);
+  let r = n - whole * den, d = den;
+  while (r && r % 2 === 0 && d % 2 === 0) { r /= 2; d /= 2; }
+  return r ? (whole ? `${whole} ${r}/${d}` : `${r}/${d}`) : String(whole);
+}
+/** A length (in the units, already scaled) as the style shows it, with its unit mark. */
+export function lengthText(v, f) {
+  const units = f.units ?? "mm", numbers = units === "in" ? f.numbers ?? "decimal" : "decimal", den = f.frac ?? 16;
+  if (numbers === "ftin") {
+    let n = Math.round(v * den);
+    const ft = Math.floor(n / (12 * den));
+    n -= ft * 12 * den;
+    return `${ft}'-${fracText(n, den)}"`;
+  }
+  const mark = !f.mark ? "" : units === "mm" ? " mm" : f.mark === "word" ? " in" : '"';
+  return (numbers === "frac" ? fracText(Math.round(v * den), den) : decimalText(v, f.decimals ?? 1, f)) + mark;
+}
+// The number format: { decimals, units, scale, numbers, frac, mark }; the old (decimals, units) works too.
+const fmtOf = (f, units) => (typeof f === "object" && f ? f : { decimals: f, units });
+
+/** The measurement as shown: the value (lengths in the style's units and scale, as decimals,
+ * fractions or feet-inches), with Ø, R or °. Angles aren't scaled. Empty for a leader. */
+export const value = (d, fmt, units = "mm") => {
+  const f = fmtOf(fmt, units);
+  if (d.type === "l") return "";
+  if (d.type === "g") return decimalText(measure(d), f.angleDecimals ?? f.decimals ?? 1, f) + "°";
+  return (d.type === "d" ? "Ø" : d.type === "r" ? "R" : "") + lengthText((measure(d) * (f.scale ?? 1)) / UNITS[f.units ?? "mm"], f);
+};
 
 /** An Overall size dimension (one with an edge) placed at the offset from its edge, on the side its
  * line is on (below or left when it's on the edge). Others are returned as they are. */
@@ -257,8 +332,8 @@ export function followEdge(d, offset) {
 }
 
 /** The text of a dimension: its own text (with <> replaced by the measurement), or the measurement. */
-export const label = (d, decimals, units = "mm") =>
-  typeof d.txt === "string" && d.txt !== "" ? d.txt.replaceAll("<>", value(d, decimals, units)) : value(d, decimals, units);
+export const label = (d, fmt, units = "mm") =>
+  typeof d.txt === "string" && d.txt !== "" ? d.txt.replaceAll("<>", value(d, fmt, units)) : value(d, fmt, units);
 
 const linesOf = (str) => str.split(/\r?\n/);
 
@@ -367,6 +442,10 @@ function arcD(c, R, a0, sweep) {
   return d;
 }
 
+// Text that doesn't fit goes past the end on the right (for an upright line, the top): 2 if the line
+// from p1 to p2 runs that way, else 1.
+const autoSide = (w) => (w[0] > 1e-9 || (Math.abs(w[0]) <= 1e-9 && w[1] > 0) ? 2 : 1);
+
 // Each kind gives { shapes, grips }: grips are the handles the page lets the user drag,
 // { key, p, snap } (snap: the handle takes object snaps). Key "text" moves the text (d.to).
 
@@ -383,8 +462,9 @@ function linear(o, d) {
     if (l > o.gap + 1e-6) { const w = unit(v); shapes.push(line(o, add(p, mulv(w, o.gap)), add(q, mulv(w, o.extend)))); }
   }
   const span = len(sub(q2, q1)), w = span > 1e-9 ? unit(sub(q2, q1)) : u;
-  const mid = mulv(add(q1, q2), 0.5), str = label(d, o.decimals, o.units);
-  const anchor = d.to ? add(mid, d.to) : mid, clear = 0.3 * o.textSize + 0.5;
+  const mid = mulv(add(q1, q2), 0.5), str = label(d, o);
+  let anchor = d.to ? add(mid, d.to) : mid;
+  const clear = 0.3 * o.textSize + 0.5;
   // away from the part: the side of the dimension line its extension lines don't come from
   const side = dot(sub(d.at, mulv(add(d.p1, d.p2), 0.5)), n), away = mulv(n, side < 0 ? -1 : 1);
   const turn = d.turn ?? o.textTurn;
@@ -392,14 +472,25 @@ function linear(o, d) {
     : placedText(o, anchor, turn === "h" ? [1, 0] : turn === "perp" ? n : w, away, str, clear, inline);
   // inline text that would cover an end of the dimension (too wide for it) sits beside the line
   let inline = (d.pos ?? o.textPos) === "inline", t = textAt(inline);
-  if (inline) { const s = dot(sub(t.centre, q1), w), h = halfAlong(t, w); if (covers(s, h, 0) || covers(s, h, span)) t = textAt(inline = false); }
+  // Text too wide for the space between the extension lines goes outside, past one end (fit "auto",
+  // or the dimension's own out): just past the arrow, with the dimension line run on under it.
+  // A dimension whose text was moved by hand (to) keeps it there.
+  const arrowsIn = d.inside === true || roomInside(o, span);
+  let shift = null;
+  const outSide = d.to ? 0 : d.out ?? (o.fit === "auto" && 2 * halfAlong(t, w) > span ? autoSide(w) : 0);
+  if (outSide) {
+    const half0 = halfAlong(t, w), past = (arrowsIn ? 1 : Math.max(2 * o.arrow, 1) + 0.5) + half0;
+    shift = mulv(w, outSide === 2 ? span / 2 + past : -(span / 2 + past));
+    anchor = add(mid, shift); t = textAt(inline);
+  }
+  if (inline && !shift) { const s = dot(sub(t.centre, q1), w), h = halfAlong(t, w); if (covers(s, h, 0) || covers(s, h, span)) t = textAt(inline = false); }
   // the line runs under moved text, if that is beyond an end; inline text sits in a break in it
-  const s = dot(sub(t.centre, q1), w), half = halfAlong(t, w);
-  const lo = d.to ? Math.min(0, s - half) : 0, hi = d.to ? Math.max(span, s + half) : span;
+  const s = dot(sub(t.centre, q1), w), half = halfAlong(t, w), moved = d.to || shift;
+  const lo = moved ? Math.min(0, s - half) : 0, hi = moved ? Math.max(span, s + half) : span;
   const dimLine = (from, to) => inline
     ? brokenLine(o, add(q1, mulv(w, from)), add(q1, mulv(w, to)), w, s - half - from, s + half - from)
     : [line(o, add(q1, mulv(w, from)), add(q1, mulv(w, to)))];
-  if ((d.inside === true || roomInside(o, span)) && (!inline || fitsBeside(o, span, s - half, s + half))) {
+  if (arrowsIn && (!inline || fitsBeside(o, span, s - half, s + half))) {
     // arrows inside, pointing out to the extension lines
     // a tick or dot at a shared joint is the neighbour's (the same mark); arrows point apart, so stay
     const own = (k) => d.skip !== k || POINTED.has(o.arrowStyle);
@@ -410,14 +501,27 @@ function linear(o, d) {
     shapes.push(...dimLine(Math.min(lo, -out), Math.max(hi, span + out)), arrowhead(o, q1, w), arrowhead(o, q2, mulv(w, -1)));
   }
   shapes.push(t.shape);
-  return { shapes, grips: [{ key: "p1", p: d.p1, snap: true }, { key: "p2", p: d.p2, snap: true }, { key: "at", p: mid, snap: true }, { key: "text", p: t.centre }] };
+  return { shapes, grips: [{ key: "p1", p: d.p1, snap: true }, { key: "p2", p: d.p2, snap: true }, { key: "at", p: mid, snap: true }, { key: "text", p: t.centre, to: shift }] };
+}
+
+// The centre mark: a level and an upright line crossing at the centre, each arm centreSize long;
+// "lines" also runs them on across the circle, from twice the arm out to an arm past the edge
+// (only where there's room: a mark as wide as the circle is left out). Drawn first in the group.
+export function centreMark(o, c, r) {
+  const s = o.centreSize;
+  if (!o.centre || !(s > 0) || s >= r) return [];
+  const out = [line(o, [c[0] - s, c[1]], [c[0] + s, c[1]]), line(o, [c[0], c[1] - s], [c[0], c[1] + s])];
+  if (o.centre === "lines" && r > 2 * s) {
+    for (const u of [[1, 0], [-1, 0], [0, 1], [0, -1]]) out.push(line(o, add(c, mulv(u, 2 * s)), add(c, mulv(u, r + s))));
+  }
+  return out;
 }
 
 function circular(o, d) {
   const toAt = sub(d.at, d.c), dist = len(toAt);
   const w = dist > 1e-9 ? unit(toAt) : [1, 0];
-  const edge = add(d.c, mulv(w, d.r)), str = label(d, o.decimals, o.units);
-  const shapes = [];
+  const edge = add(d.c, mulv(w, d.r)), str = label(d, o);
+  const shapes = centreMark(o, d.c, d.r);
   // A small circle has no room for arrows on it (a diameter's two would overlap): one arrow points
   // in at the edge from outside instead. `one` swaps that choice.
   const small = !roomInside(o, 2 * d.r) !== (d.one === true);
@@ -470,7 +574,7 @@ function angular(o, d) {
   }
   const tan = (a) => mulv([-Math.sin(a), Math.cos(a)], sg); // direction of the sweep at angle a
   const e1 = polar(c, R, a1), e2 = polar(c, R, a2);
-  const am = a1 + sweep / 2, mid = polar(c, R, am), str = label(d, o.decimals, o.units);
+  const am = a1 + sweep / 2, mid = polar(c, R, am), str = label(d, o);
   const anchor = d.to ? add(mid, d.to) : mid;
   const ra = Math.atan2(anchor[1] - c[1], anchor[0] - c[0]), radial = [Math.cos(ra), Math.sin(ra)];
   const along = [-Math.sin(ra), Math.cos(ra)], clear = 0.3 * o.textSize + 0.5;
@@ -520,7 +624,7 @@ function angular(o, d) {
 // descenders, so it's the same height whatever the letters.
 const PAD = 0.4, DESC = 0.21;
 function leader(o, d) {
-  const str = label(d, o.decimals, o.units), h = o.textSize, lines = linesOf(str), n = lines.length;
+  const str = label(d, o), h = o.textSize, lines = linesOf(str), n = lines.length;
   const side = d.p && d.at[0] < d.p[0] ? -1 : 1;
   const grips = [...(d.p ? [{ key: "p", p: d.p, snap: true }] : []), { key: "at", p: d.at, snap: true }];
   const arrow = () => d.p && len(sub(d.p, d.at)) > 1e-9 ? arrowhead(o, d.p, unit(sub(d.p, d.at))) : null;
@@ -556,6 +660,12 @@ export function grips(options, i) {
   return out;
 }
 
+/** Would fit "auto" put linear dimension d's text outside (o: checked options)? */
+export function textGoesOut(o, d) {
+  if (!"hva".includes(d.type) || d.to || d.out !== undefined) return false;
+  return !!build({ ...o, fit: "auto" }, d).grips.find((g) => g.key === "text").to;
+}
+
 /** Does a diameter or radius `d` draw one arrow pointing in from outside, rather than arrows on
  * the circle? A small circle does, unless `one` swaps it; a big one only with `one`. */
 export function arrowOutside(options, d) {
@@ -569,8 +679,8 @@ export function moveGrip(options, i, keys, p) {
   const d = structuredClone(o.dims[i]);
   for (const key of keys) {
     if (key === "text") {
-      const old = build(o, o.dims[i]).grips.find((g) => g.key === "text").p;
-      d.to = add(d.to ?? [0, 0], sub(p, old));
+      const g = build(o, o.dims[i]).grips.find((g) => g.key === "text");
+      d.to = add(d.to ?? g.to ?? [0, 0], sub(p, g.p));
     } else if (key.includes(".")) {
       const [k, j] = key.split(".");
       d[k][Number(j)] = [...p];

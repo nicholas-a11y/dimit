@@ -1,0 +1,92 @@
+// Named dimension styles: built-in ones and the user's own (kept in this browser).
+// A style holds the style fields with every length in mm, whatever units it shows.
+
+import { UNITS, ARROW_STYLES, NUMBERS, FRACS, MARKS, SEPS, ZEROS, CENTRES, FITS } from "./tool.js";
+
+export const LENGTHS = ["textSize", "arrow", "gap", "extend", "offset", "centreSize"];
+const OTHERS = ["units", "font", "textTurn", "textPos", "arrowStyle", "sep", "zeros", "angleDecimals", "centre", "fit"];
+export const STYLE_KEYS = [...OTHERS, "decimals", "scale", "numbers", "frac", "mark", ...LENGTHS];
+
+const inch = (v) => v * 25.4;
+const base = {
+  units: "mm", scale: 1, numbers: "decimal", frac: 16, mark: "", sep: ".", zeros: "", font: "Arial", decimals: 1, angleDecimals: 1,
+  textTurn: "aligned", textPos: "above", arrowStyle: "arrow", textSize: 5, arrow: 3, gap: 2, extend: 2, offset: 5, centre: "mark", centreSize: 2.5, fit: "auto",
+};
+
+export const BUILT_IN = [
+  { id: "dimit", name: "Dimit", note: "mm, text along the line", style: base },
+  // ISO 129: text along the line, above it; decimal comma, no zeros that say nothing (12 / 12,5)
+  { id: "iso", name: "ISO (decimal comma)", note: "mm, 12,5", style: { ...base, sep: ",", zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, arrow: 3, gap: 1, extend: 2, offset: 8, centreSize: 1.5 } },
+  // ASME Y14.5: text level and in a break in the line; mm without trailing zeros (12 / 12.5)
+  { id: "asme", name: "ASME (level text in the line)", note: "mm, 12.5", style: { ...base, zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, textTurn: "h", textPos: "inline", gap: 1.5, extend: 3, offset: 10, centreSize: 1.5 } },
+  // inch decimals as ASME writes them: no zero before the point (.500)
+  { id: "inch", name: "Inches", note: "3 decimals, .500", style: { ...base, units: "in", zeros: "lead", decimals: 3, angleDecimals: 1, textSize: inch(0.2), arrow: inch(0.125), gap: inch(0.06), extend: inch(0.125), offset: inch(0.25), centreSize: inch(0.09) } },
+  { id: "wood", name: "Woodwork (fractions)", note: 'inches to 1/16"', style: { ...base, units: "in", numbers: "frac", frac: 16, mark: "sym", decimals: 0, angleDecimals: 0, textSize: inch(0.16), arrow: inch(0.1), gap: inch(0.06), extend: inch(0.08), offset: inch(0.25), centreSize: inch(0.08) } },
+  { id: "ticks", name: "Ticks", note: "architect's ticks, whole mm", style: { ...base, arrowStyle: "tick", decimals: 0, angleDecimals: 0, arrow: 2.5 } },
+  { id: "small", name: "Small, for engraving", note: "3 mm text, dots", style: { ...base, arrowStyle: "dot", textSize: 3, arrow: 1.2, gap: 1, extend: 1, offset: 4, decimals: 0, angleDecimals: 0, centreSize: 1 } },
+  ...[["ho", "HO", 304.8 / 3.5, "1:87.1"], ["n", "N", 160, "1:160"], ["o", "O", 48, "1:48"]].map(([id, nm, scale, ratio]) => ({
+    id, name: `${nm} model plans ${ratio}`, note: "scale feet and inches",
+    style: { ...base, units: "in", numbers: "ftin", frac: 1, scale, decimals: 0, angleDecimals: 0, arrowStyle: "tick", textSize: inch(0.12), arrow: inch(0.08), gap: inch(0.04), extend: inch(0.06), offset: inch(0.2), centreSize: inch(0.06) },
+  })),
+];
+
+const MINE_KEY = "dimit-my-styles";
+
+/** The user's own styles: [{ id, name, style }]. */
+export function loadMine() {
+  try {
+    const list = JSON.parse(localStorage.getItem(MINE_KEY) ?? "[]");
+    return Array.isArray(list) ? list.filter((s) => s && typeof s.name === "string" && s.style).map((s) => ({ ...s, style: clean(s.style) })) : [];
+  } catch { return []; }
+}
+export function saveMine(list) {
+  try { localStorage.setItem(MINE_KEY, JSON.stringify(list.map(({ id, name, style }) => ({ id, name, style })))); } catch { /* not kept */ }
+}
+
+/** Keeps only known fields with sensible values; anything else takes the base style's value. */
+export function clean(st) {
+  const out = { ...base };
+  if (UNITS[st?.units]) out.units = st.units;
+  if (typeof st?.font === "string" && st.font.trim()) out.font = st.font.trim().slice(0, 60);
+  if (Number.isInteger(st?.decimals) && st.decimals >= 0 && st.decimals <= 4) out.decimals = st.decimals;
+  if (Number.isFinite(st?.scale) && st.scale >= 0.01 && st.scale <= 10000) out.scale = st.scale;
+  if (out.units === "in" && NUMBERS.includes(st?.numbers)) out.numbers = st.numbers;
+  if (FRACS.includes(st?.frac)) out.frac = st.frac;
+  if (MARKS.includes(st?.mark)) out.mark = st.mark;
+  if (SEPS.includes(st?.sep)) out.sep = st.sep;
+  if (ZEROS.includes(st?.zeros)) out.zeros = st.zeros;
+  // a style saved before angles had their own decimals: they showed the lengths' decimals
+  const ad = st?.angleDecimals ?? (out.numbers === "decimal" ? st?.decimals : undefined);
+  if (Number.isInteger(ad) && ad >= 0 && ad <= 4) out.angleDecimals = ad;
+  if (CENTRES.includes(st?.centre)) out.centre = st.centre;
+  if (FITS.includes(st?.fit)) out.fit = st.fit;
+  if (st?.textTurn === "aligned" || st?.textTurn === "h") out.textTurn = st.textTurn;
+  if (st?.textPos === "above" || st?.textPos === "inline") out.textPos = st.textPos;
+  if (ARROW_STYLES[st?.arrowStyle]) out.arrowStyle = st.arrowStyle;
+  for (const k of LENGTHS) if (Number.isFinite(st?.[k]) && st[k] >= 0 && st[k] <= 1000) out[k] = st[k];
+  return out;
+}
+
+/** Two styles are the same if every field matches (lengths within 0.003 mm, a 4-decimal inch).
+ * A style missing a field has the base style's value (styles saved before the field existed).
+ * Inch styles keep round inch lengths: the page and reading back keep 4 decimals of the units. */
+// Fields the number format doesn't use don't count: decimals for fractions and feet-inches, the
+// rounding for decimals, the mark for feet-inches (always ' and ").
+export function sameStyle(a, b) {
+  a = { ...base, ...a }; b = { ...base, ...b };
+  const numbers = a.numbers ?? "decimal";
+  if (numbers !== (b.numbers ?? "decimal")) return false;
+  if (numbers === "decimal" ? Number(a.decimals) !== Number(b.decimals) : Number(a.frac) !== Number(b.frac)) return false;
+  if (numbers !== "ftin" && (a.mark ?? "") !== (b.mark ?? "")) return false;
+  if (Math.abs(Number(a.scale ?? 1) - Number(b.scale ?? 1)) > 1e-6 * Number(a.scale ?? 1)) return false;
+  // the mark's size counts only when there's a mark
+  return OTHERS.every((k) => String(a[k]) === String(b[k])) && LENGTHS.every((k) => (k === "centreSize" && !a.centre) || Math.abs(a[k] - b[k]) < 0.003);
+}
+
+/** Every style the list offers, built-in first. */
+export const allStyles = (mine) => [...BUILT_IN.map((s) => ({ ...s, builtIn: true })), ...mine];
+
+/** The first listed style equal to `st`, or null. */
+export const findStyle = (mine, st) => allStyles(mine).find((s) => sameStyle(s.style, st)) ?? null;
+
+export const newId = () => "my-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
