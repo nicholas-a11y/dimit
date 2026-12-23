@@ -18,7 +18,7 @@
 // when drawing the dimension read from it gives the group again, shape for shape, within 0.01 mm.
 
 import { BUILT_IN } from "./styles.js";
-import { DEFAULTS, TURNS, POSITIONS, UNITS, ARROW_STYLES, FRACS, SCALES, ZEROS, textGoesOut, checkOptions, dimShapes, readTag, gapCode, value, measure, withTextWidth, followEdge, LINE, PAD } from "./tool.js";
+import { ROUNDS, DEFAULTS, TURNS, POSITIONS, UNITS, ARROW_STYLES, FRACS, SCALES, ZEROS, textGoesOut, checkOptions, dimShapes, readTag, gapCode, value, measure, withTextWidth, followEdge, LINE, PAD } from "./tool.js";
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
@@ -391,6 +391,7 @@ function sameGroup(drawn, members) {
 // undefined when the text doesn't show them). The tag says only mm or inches: the rest (decimals,
 // fractions or feet-inches, the unit mark and the model scale) is found by making the text again.
 // `prefer` (the style so far) is tried first, as short texts fit several formats.
+const fmtSame = (x, f) => x.numbers === f.numbers && x.decimals === f.decimals && x.mark === f.mark && x.zeros === f.zeros && x.sep === f.sep;
 function textOf(d, str, units, prefer = {}) {
   if (d.type === "l") return { txt: str };
   if (d.type === "g") return angleTextOf(d, str, prefer);
@@ -398,11 +399,25 @@ function textOf(d, str, units, prefer = {}) {
   const scales = d.type === "g" ? [1] : scalesFor(str, measure(d) / UNITS[units], prefer.scale);
   const tidy = (f, scale) => ({ ...f, scale });
   const all = [];
-  for (const scale of scales) for (const f of fmts) if (str === value(d, { ...f, units, scale })) all.push(tidy(f, scale));
-  if (all.length) return { ...all[0], all };
+  // Decimal lengths may be rounded to a step: a text that fits as it is fits every step that gives
+  // the same (they count for each); one that fits only rounded is tried with the steps after.
+  const rounds = (f, scale) => f.numbers === "decimal" ? ROUNDS.filter((r) => str === value(d, { ...f, units, scale, round: r })).map((r) => ({ ...tidy(f, scale), round: r })) : [];
+  for (const scale of scales) for (const f of fmts) if (str === value(d, { ...f, units, scale })) all.push({ ...tidy(f, scale), round: f.numbers === "decimal" ? 0 : undefined }, ...rounds(f, scale));
+  // rounded only: at the page's scale or full size, the steps whose rounding gives the text's number
+  // (an odd scale can also make the text unrounded, so this is always tried)
+  const shown = numberIn(str), m = measure(d) / UNITS[units];
+  if (Number.isFinite(shown)) for (const scale of new Set([prefer.scale ?? 1, 1])) for (const r of ROUNDS) {
+    if (Math.abs(Math.round((m * scale) / r) * r - shown) > 1e-6 * (1 + shown)) continue;
+    for (const f of fmts) if (f.numbers === "decimal" && str === value(d, { ...f, units, scale, round: r }) && !all.some((x) => x.scale === scale && x.round === r && fmtSame(x, f))) all.push({ ...tidy(f, scale), round: r });
+  }
+  if (all.length) {
+    const own = all.find((f) => (f.round ?? 0) === (prefer.round ?? 0)) ?? all[0];
+    return { ...own, all };
+  }
+  // (text around the number: rounded as the style so far says)
   for (const scale of scales) for (const f of fmts) {
-    const v = value(d, { ...f, units, scale });
-    if (str.includes(v)) return { txt: str.replaceAll(v, "<>"), ...tidy(f, scale) };
+    const round = f.numbers === "decimal" ? prefer.round ?? 0 : undefined, v = value(d, { ...f, units, scale, round });
+    if (str.includes(v)) return { txt: str.replaceAll(v, "<>"), ...tidy(f, scale), round };
   }
   return { txt: str };
 }
@@ -513,10 +528,10 @@ export function recognise(drawing, options = {}) {
   // Number formats: each length lists every format and scale that makes its text (2 1/2" is the
   // same at 1/8" and 1/16"); the one that fits the most lengths becomes the style, the page's own
   // first on a tie, then 1/16". Angles show only the decimals.
-  const FMT_KEYS = ["decimals", "scale", "numbers", "frac", "mark", "sep", "zeros", "angleDecimals", "angleAll"];
+  const FMT_KEYS = ["decimals", "scale", "numbers", "frac", "mark", "sep", "zeros", "round", "angleDecimals", "angleAll"];
   const fmtCount = new Map(); // key -> { f, n }
   const dec = (f) => f.numbers === "decimal";
-  const fmtKey = (f) => JSON.stringify([f.numbers, dec(f) ? f.decimals : f.frac, f.numbers === "ftin" ? "" : f.mark, +Number(f.scale).toPrecision(9), dec(f) ? f.zeros ?? "" : "", dec(f) ? f.sep ?? "." : ""]);
+  const fmtKey = (f) => JSON.stringify([f.numbers, dec(f) ? f.decimals : f.frac, f.numbers === "ftin" ? "" : f.mark, +Number(f.scale).toPrecision(9), dec(f) ? f.zeros ?? "" : "", dec(f) ? f.sep ?? "." : "", dec(f) ? f.round ?? 0 : 0]);
   const angleCount = new Map(); // angle decimals -> n; and the first angle's decimal mark and zeros
   let angleFmt = null;
   const ownKey = fmtKey(cur);
@@ -526,7 +541,7 @@ export function recognise(drawing, options = {}) {
   const digits = (s) => String(+Number(s).toPrecision(9)).replace(/[.-]|^0+/g, "").replace(/0+$/, "").length;
   // (then the page's decimal mark, no zeros left out, fewest decimals)
   const rankOf = (e) => [e.n, fmtKey(e.f) === ownKey ? 1 : 0, named(e.f.scale) ? 1 : 0, dec(e.f) ? 0 : -e.f.frac, -digits(e.f.scale),
-    dec(e.f) && e.f.sep !== cur.sep ? 0 : 1, dec(e.f) && e.f.zeros ? 0 : 1, dec(e.f) ? -e.f.decimals : 0];
+    dec(e.f) && e.f.sep !== cur.sep ? 0 : 1, dec(e.f) && e.f.zeros ? 0 : 1, dec(e.f) && e.f.round ? 0 : 1, dec(e.f) ? -e.f.decimals : 0];
   const better = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
   const numberStyle = () => {
     let best = null, rank = null;
@@ -587,7 +602,7 @@ export function recognise(drawing, options = {}) {
   const nf = numberStyle();
   if (nf) {
     Object.assign(result.style, { numbers: nf.numbers, scale: nf.scale });
-    if (nf.numbers === "decimal") Object.assign(result.style, { decimals: nf.decimals, sep: nf.sep, zeros: nf.zeros }); else result.style.frac = nf.frac;
+    if (nf.numbers === "decimal") Object.assign(result.style, { decimals: nf.decimals, sep: nf.sep, zeros: nf.zeros, round: nf.round ?? 0 }); else result.style.frac = nf.frac;
     if (nf.numbers !== "ftin") result.style.mark = nf.mark;
   }
   if (angleCount.size) { // the most usual (the page's own on a tie, then fewer)
@@ -719,7 +734,7 @@ export function recognise(drawing, options = {}) {
         textGap: P.textGap / U, landing: (landing ?? P.landing) / U, dimExtend: (dimExtend ?? P.dimExtend) / U, extFixed: (extFixed ?? P.extFixed) / U,
         decimals: t.decimals ?? P.decimals, scale: t.scale ?? P.scale,
         numbers: S.units === "in" ? t.numbers ?? P.numbers : "decimal", frac: t.frac ?? P.frac, mark: t.mark ?? P.mark,
-        sep: t.sep ?? P.sep, zeros: t.zeros ?? P.zeros, angleDecimals: t.angleDecimals ?? P.angleDecimals,
+        sep: t.sep ?? P.sep, zeros: t.zeros ?? P.zeros, round: t.round ?? (t.numbers && t.numbers !== "decimal" ? 0 : P.round), angleDecimals: t.angleDecimals ?? P.angleDecimals,
         centre: S.centre ?? P.centre, centreSize: (S.centreSize ?? P.centreSize) / U, fit: P.fit,
         textSize: S.textSize / U, gap: S.gap / U,
         arrow: (S.arrow ?? cur.arrow) / U, extend: (S.extend ?? cur.extend) / U, offset: offset / U,
@@ -764,7 +779,7 @@ export function recognise(drawing, options = {}) {
     } catch { return null; }
     if (!sameGroup(drawn.map(asMember), members)) return null;
     // a centre mark's size only says something when the mark is drawn
-    return { d, gapShows, S: { ...S, textGap: gapShows && !d.to ? o.textGap : undefined, landing: landingShows ? landing : undefined, dimExtend, extFixed, centreSize: S.centre ? S.centreSize : undefined, decimals: t.decimals, scale: t.scale, numbers: t.numbers, frac: t.frac, mark: t.mark, sep: t.sep, zeros: t.zeros, angleDecimals: t.angleDecimals, angleAll: t.angleAll, fmts: t.all } };
+    return { d, gapShows, S: { ...S, textGap: gapShows && !d.to ? o.textGap : undefined, landing: landingShows ? landing : undefined, dimExtend, extFixed, centreSize: S.centre ? S.centreSize : undefined, decimals: t.decimals, scale: t.scale, numbers: t.numbers, frac: t.frac, mark: t.mark, sep: t.sep, zeros: t.zeros, round: t.round, angleDecimals: t.angleDecimals, angleAll: t.angleAll, fmts: t.all } };
   }
 }
 

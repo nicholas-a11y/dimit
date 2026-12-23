@@ -136,6 +136,7 @@ function showNumberFields() {
   const nb = f.numbers.value;
   $("numbersRow").hidden = !inch;
   $("decimalsRow").hidden = nb !== "decimal";
+  $("roundRow").hidden = nb !== "decimal";
   $("fracRow").hidden = nb === "decimal";
   $("centreSizeRow").hidden = !f.centre.value;
   $("markRow").hidden = nb === "ftin";
@@ -189,7 +190,7 @@ const setPicked = (id) => { picked = id; try { id ? localStorage.setItem(PICK_KE
 function currentStyle() {
   const r = read(), U = UNITS[r.units] ?? 1, st = {};
   for (const k of STYLE_KEYS) st[k] = r[k];
-  st.frac = Number(r.frac); st.scale = Number(r.scale) || 1;
+  st.frac = Number(r.frac); st.scale = Number(r.scale) || 1; st.round = Number(r.round) || 0;
   for (const k of LENGTHS) {
     const e = form.elements[k];
     st[k] = exact[k]?.shown === e.value ? exact[k].mm : (Number(e.value) || 0) * U;
@@ -1851,6 +1852,7 @@ function adoptStyle(st) {
   if (st.textTurn) f.textTurn.value = st.textTurn;
   if (st.textPos) f.textPos.value = st.textPos;
   if (Number.isInteger(st.decimals)) f.decimals.value = st.decimals;
+  if (st.round !== undefined && [...f.round.options].some((o) => Number(o.value) === Number(st.round))) f.round.value = String(Number(st.round));
   if (Number.isFinite(st.scale) && st.scale > 0) { f.scale.value = String(st.scale); scaleTyping = false; }
   if (NUMBERS.includes(st.numbers)) f.numbers.value = st.numbers;
   if (FRACS.includes(Number(st.frac))) f.frac.value = String(st.frac);

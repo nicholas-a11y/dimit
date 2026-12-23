@@ -1,7 +1,7 @@
 // Named dimension styles: built-in ones and the user's own (kept in this browser).
 // A style holds the style fields with every length in mm, whatever units it shows.
 
-import { UNITS, ARROW_STYLES, NUMBERS, FRACS, MARKS, SEPS, ZEROS, CENTRES, FITS } from "./tool.js";
+import { UNITS, ARROW_STYLES, NUMBERS, FRACS, MARKS, SEPS, ZEROS, CENTRES, FITS, ROUNDS } from "./tool.js";
 
 export const LENGTHS = ["textSize", "arrow", "gap", "extend", "offset", "centreSize", "dimExtend", "extFixed"];
 // lengths that may be "" (automatic): the text gap (0.3 × the text size + 0.5 mm) and a leader's
@@ -9,13 +9,13 @@ export const LENGTHS = ["textSize", "arrow", "gap", "extend", "offset", "centreS
 export const AUTO_LENGTHS = ["textGap", "landing"];
 export const autoLength = (k, st) => (k === "textGap" ? 0.3 * st.textSize + 0.5 : st.textSize);
 const OTHERS = ["units", "font", "textTurn", "textPos", "arrowStyle", "noteArrow", "sep", "zeros", "angleDecimals", "centre", "fit"];
-export const STYLE_KEYS = [...OTHERS, "decimals", "scale", "numbers", "frac", "mark", ...LENGTHS, ...AUTO_LENGTHS];
+export const STYLE_KEYS = [...OTHERS, "decimals", "round", "scale", "numbers", "frac", "mark", ...LENGTHS, ...AUTO_LENGTHS];
 
 const inch = (v) => v * 25.4;
 const base = {
   units: "mm", scale: 1, numbers: "decimal", frac: 16, mark: "", sep: ".", zeros: "", font: "Arial", decimals: 1, angleDecimals: 1,
   textTurn: "aligned", textPos: "above", arrowStyle: "arrow", textSize: 5, arrow: 3, gap: 2, extend: 2, offset: 5, centre: "mark", centreSize: 2.5, fit: "auto",
-  textGap: "", landing: "", noteArrow: "", dimExtend: 0, extFixed: 0,
+  textGap: "", landing: "", noteArrow: "", dimExtend: 0, extFixed: 0, round: 0,
 };
 
 export const BUILT_IN = [
@@ -57,6 +57,7 @@ export function clean(st) {
   if (UNITS[st?.units]) out.units = st.units;
   if (typeof st?.font === "string" && st.font.trim()) out.font = st.font.trim().slice(0, 60);
   if (Number.isInteger(st?.decimals) && st.decimals >= 0 && st.decimals <= 4) out.decimals = st.decimals;
+  if (ROUNDS.includes(Number(st?.round))) out.round = Number(st.round);
   if (Number.isFinite(st?.scale) && st.scale >= 0.01 && st.scale <= 10000) out.scale = st.scale;
   if (out.units === "in" && NUMBERS.includes(st?.numbers)) out.numbers = st.numbers;
   if (FRACS.includes(st?.frac)) out.frac = st.frac;
@@ -86,7 +87,7 @@ export function sameStyle(a, b) {
   a = { ...base, ...a }; b = { ...base, ...b };
   const numbers = a.numbers ?? "decimal";
   if (numbers !== (b.numbers ?? "decimal")) return false;
-  if (numbers === "decimal" ? Number(a.decimals) !== Number(b.decimals) : Number(a.frac) !== Number(b.frac)) return false;
+  if (numbers === "decimal" ? Number(a.decimals) !== Number(b.decimals) || Number(a.round || 0) !== Number(b.round || 0) : Number(a.frac) !== Number(b.frac)) return false;
   if (numbers !== "ftin" && (a.mark ?? "") !== (b.mark ?? "")) return false;
   if (Math.abs(Number(a.scale ?? 1) - Number(b.scale ?? 1)) > 1e-6 * Number(a.scale ?? 1)) return false;
   // the mark's size counts only when there's a mark

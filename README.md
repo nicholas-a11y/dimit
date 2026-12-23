@@ -97,6 +97,7 @@ At the top of the Style panel, **Example part** shows the example part with one 
 | Text gap | Space between the text and the dimension line (or a diameter's line inside its circle). Empty: automatic, 0.3 × the text size + 0.5 mm (the field shows it) | automatic (2 mm) | 0–50 mm |
 | Written as | Inches only: **Decimals** (`3.938`), **Fractions** (`3 15/16`) or **Feet and inches** (`24'-3 1/2"`; under a foot `0'-5"`) | Decimals | |
 | Decimals | Decimal places on lengths (decimals only) | 1 | 0–4 |
+| Round to | Decimal lengths rounded to a step in the shown units before they're written: 0.05, 0.1, 0.25, 0.5, 1, 5 or 10 (12.37 to 0.5 shows 12.5; with 1 decimal, 50 shows 50.0). Angles aren't rounded | off | |
 | Angle decimals | Decimal places on angles (always decimal degrees) | 1 | 0–4 |
 | Decimal mark | **Point** (`12.5`) or **Comma** (`12,5`), on lengths and angles | point | |
 | Zeros | Zeros that say nothing left out: **Keep all** (`0.50`), **No leading zero** (`.50`, ASME inches), **No trailing zeros** (`0.5`, `12`: ASME and ISO mm), **Neither** (`.5`) | keep all | |

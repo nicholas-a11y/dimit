@@ -102,6 +102,7 @@ export const DEFAULTS = {
   angleDecimals: 1,
   centre: "mark",   // centre mark on diameters and radii: "" none, "mark" (a cross), "lines" (and lines across)
   centreSize: 2.5,  // the cross's arm, from the centre, mm
+  round: 0,         // decimal lengths rounded to this step in the shown units (0: not rounded), one of ROUNDS
   fit: "auto",      // text too wide for its dimension: "auto" goes outside, "inside" stays between
   textGap: "",      // between the text and the dimension line ("": 0.3 × text size + 0.5 mm)
   landing: "",      // the short level line a leader ends in, beside its text ("": the text size; 0: none)
@@ -209,6 +210,8 @@ function check(o) {
   if (!Number.isInteger(angleDecimals)) throw new Error("angleDecimals must be a whole number from 0 to 4");
   const centre = String(o.centre ?? "");
   if (!CENTRES.includes(centre)) throw new Error('centre must be "", mark or lines');
+  const round = Number(o.round ?? 0);
+  if (round !== 0 && !ROUNDS.includes(round)) throw new Error(`round must be 0 or one of ${ROUNDS.join(", ")}`);
   const fit = String(o.fit ?? "auto");
   if (!FITS.includes(fit)) throw new Error("fit must be auto or inside");
   const noteArrow = String(o.noteArrow ?? "");
@@ -237,7 +240,7 @@ function check(o) {
   const mirror = String(o.mirror ?? "");
   if (!["", "x", "y", "xy"].includes(mirror)) throw new Error('mirror must be "", "x", "y" or "xy"');
   return {
-    layer: lay, decimals, units, scale, numbers, frac, mark, sep, zeros, angleDecimals, centre, fit, noteArrow, arrowLayer, textLayer, font, dims, arrowStyle, textTurn, textPos, tb, mirror,
+    layer: lay, decimals, units, scale, numbers, frac, mark, sep, zeros, angleDecimals, centre, fit, round, noteArrow, arrowLayer, textLayer, font, dims, arrowStyle, textTurn, textPos, tb, mirror,
     textGap: o.textGap === "" || o.textGap == null ? 0.3 * textSize + 0.5 : mm("textGap", 0, 50),
     landing: o.landing === "" || o.landing == null ? textSize : mm("landing", 0, 100), dimExtend: mm("dimExtend", 0, 50), extFixed: mm("extFixed", 0, 100),
     textSize, arrow: mm("arrow", 0, 50), gap: mm("gap", 0, 50), extend: mm("extend", 0, 50), centreSize: mm("centreSize", 0, 100),
@@ -290,6 +293,8 @@ export function measure(d) {
   const u = d.type === "h" ? [1, 0] : d.type === "v" ? [0, 1] : unit(sub(d.p2, d.p1));
   return Math.abs(dot(sub(d.p2, d.p1), u));
 }
+/** Steps decimal lengths can be rounded to (in the shown units). */
+export const ROUNDS = [0.05, 0.1, 0.25, 0.5, 1, 5, 10];
 
 export const NUMBERS = ["decimal", "frac", "ftin"], FRACS = [1, 2, 4, 8, 16, 32, 64], MARKS = ["", "sym", "word"];
 export const SEPS = [".", ","], ZEROS = ["", "lead", "trail", "both"], CENTRES = ["", "mark", "lines"], FITS = ["auto", "inside"];
@@ -322,7 +327,9 @@ export function lengthText(v, f) {
     return `${ft}'-${fracText(n, den)}"`;
   }
   const mark = !f.mark ? "" : units === "mm" ? " mm" : f.mark === "word" ? " in" : '"';
-  return (numbers === "frac" ? fracText(Math.round(v * den), den) : decimalText(v, f.decimals ?? 1, f)) + mark;
+  // (rounded to a step first, when the style says: 12.37 to 0.5 is 12.5)
+  const r = Number(f.round) || 0, dv = r > 0 ? Math.round(v / r) * r : v;
+  return (numbers === "frac" ? fracText(Math.round(v * den), den) : decimalText(dv, f.decimals ?? 1, f)) + mark;
 }
 // The number format: { decimals, units, scale, numbers, frac, mark }; the old (decimals, units) works too.
 const fmtOf = (f, units) => (typeof f === "object" && f ? f : { decimals: f, units });
