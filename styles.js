@@ -21,8 +21,8 @@ const base = {
 export const BUILT_IN = [
   { id: "dimit", name: "Dimit", note: "mm, text along the line", style: base },
   // ISO 129-1 / ISO 3098: 3.5 mm text along the line, just above it; extension lines about 8 line
-  // widths past the dimension line (2 mm); decimal comma, no zeros that say nothing (12 / 12,5)
-  { id: "iso", name: "ISO (decimal comma)", note: "mm, 12,5", style: { ...base, sep: ",", zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, textGap: 1, arrow: 3, gap: 1, extend: 2, offset: 8, centreSize: 1.5 } },
+  // widths past the dimension line (2 mm); 30° filled arrowheads; decimal comma, no zeros that say nothing (12 / 12,5)
+  { id: "iso", name: "ISO (decimal comma)", note: "mm, 12,5", style: { ...base, sep: ",", zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, textGap: 1, arrowStyle: "arrow30", arrow: 3, gap: 1, extend: 2, offset: 8, centreSize: 1.5 } },
   // ASME Y14.5 / Y14.2: 3 mm text, level and in a break in the line; arrows 3:1; 1.5 mm gap,
   // 3 mm overshoot, first line 10 mm out; mm without trailing zeros (12 / 12.5)
   { id: "asme", name: "ASME (level text in the line)", note: "mm, 12.5", style: { ...base, zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3, textTurn: "h", textPos: "inline", gap: 1.5, extend: 3, offset: 10, centreSize: 1.5 } },

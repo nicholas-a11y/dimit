@@ -38,6 +38,7 @@ export const ICONS = {
   "head-arrow": { s: ["M6 8v16", "M6 16h22"], f: ["M6 16l12-3v6z"] },
   "head-dot": { s: ["M6 8v16", "M6 16h22"], f: [C(6, 16, 3)] },
   "head-tick": { s: ["M6 8v16", "M6 16h22", "M2 20l8-8"] },
+  "head-arrow30": { s: ["M6 8v16", "M6 16h22"], f: ["M6 16l12-3.2v6.4z"] },
   "head-short": { s: ["M6 8v16", "M6 16h22"], f: ["M6 16l7-3v6z"] },
   "head-open": { s: ["M6 8v16", "M6 16h22", "M18 13l-12 3 12 3"] },
   "head-thin": { s: ["M6 8v16", "M6 16h22"], f: ["M6 16l12-1.8v3.6z"] },

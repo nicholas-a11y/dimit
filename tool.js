@@ -75,12 +75,15 @@ export const LAYER_COLOURS = [
 ];
 
 // Arrowheads, by name: [label, length as a share of the arrow size, half-width as a share of it].
+// [label, length, half width] as parts of the arrow size. "arrow" is 3:1 (ASME); "arrow30" is the
+// 30° filled arrowhead of ISO 129-1.
 export const ARROW_STYLES = {
   arrow: ["Arrow", 1, 1 / 6], dot: ["Dot"], tick: ["Tick"], short: ["Short arrow", 0.6, 1 / 6],
+  arrow30: ["30° arrow", 1, Math.tan(Math.PI / 12)],
   open: ["Open arrow", 1, 1 / 6], thin: ["Thin arrow", 1, 1 / 10], thinner: ["Thinner arrow", 1, 1 / 16], none: ["No arrow"],
 };
 // Arrows turn to point in from outside when there's no room between the ends; the others stay put.
-const POINTED = new Set(["arrow", "short", "open", "thin", "thinner"]);
+const POINTED = new Set(["arrow", "arrow30", "short", "open", "thin", "thinner"]);
 const roomInside = (o, length) => length >= 2.5 * o.arrow || !POINTED.has(o.arrowStyle);
 
 // Units: the drawing is always mm; "in" shows the measurements in inches and takes the style's

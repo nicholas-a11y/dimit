@@ -64,7 +64,7 @@ function headOf(sh) {
     }
     const ratio = best.base / 2 / best.length;
     let style = null, err = Infinity;
-    for (const s of ["arrow", "short", "thin", "thinner"]) {
+    for (const s of ["arrow", "arrow30", "short", "thin", "thinner"]) {
       const [, l, h] = ARROW_STYLES[s], e = Math.abs(ratio - h / l) / (h / l);
       if (e < err) { err = e; style = s; }
     }
