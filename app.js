@@ -262,6 +262,19 @@ styleSel.addEventListener("keydown", (e) => {
   setPicked(beforeTry.picked); applyStyle(beforeTry.style);
   setStatus("Style put back.");
 });
+// The wheel over the closed list steps through the styles, as ↑ and ↓ do (browsers don't).
+// A trackpad sends many small steps: one style per 50 px of scrolling.
+let wheelRest = 0;
+styleSel.addEventListener("wheel", (e) => {
+  if (e.ctrlKey || styleSel.disabled) return;
+  e.preventDefault();
+  wheelRest += e.deltaMode ? Math.sign(e.deltaY) * 50 : e.deltaY;
+  if (Math.abs(wheelRest) < 50) return;
+  const step = Math.sign(wheelRest); wheelRest = 0;
+  const ids = [...styleSel.options].map((o) => o.value).filter(Boolean);
+  const i = ids.indexOf(styleSel.value), next = ids[i < 0 ? (step > 0 ? 0 : ids.length - 1) : i + step];
+  if (next && next !== styleSel.value) { styleSel.value = next; pickStyle(next); }
+}, { passive: false });
 $("styleList").addEventListener("click", (e) => { const b = e.target.closest("button[data-id]"); if (b) pickStyle(b.dataset.id); });
 
 // Save as new, rename: one name field, opened under the buttons.

@@ -23,7 +23,7 @@ export const STEPS = [
   { title: "Change it", icons: ["s", "undo"],
     text: `Select a dimension to drag it, or double-click it to edit its text. Delete removes it, ${KEYS.undo} undoes. A right-click steps back like Esc, and with nothing selected it takes up the last tool again.` },
   { title: "Style", icons: ["layer", "font", "textSize", "arrow"],
-    text: "Pick a style on the third row: ↑ and ↓ try each one on your drawing, Esc goes back. Edit styles… changes the units (fractions, feet and inches, a model scale such as HO, a decimal comma), text, arrows, leaders and centre marks, scales every size at once, shows them on an example part, saves styles of your own, and shares them as links (Share…, Add from a link…). Arrows and Text beside Layer put arrowheads and text on layers of their own (Fill, to engrave them filled)." },
+    text: "Pick a style on the third row: ↑ and ↓, or the mouse wheel over the list, try each one on your drawing; Esc goes back. Edit styles… changes the units (fractions, feet and inches, a model scale such as HO, a decimal comma), text, arrows, leaders and centre marks, scales every size at once, shows them on an example part, saves styles of your own, and shares them as links (Share…, Add from a link…). Arrows and Text beside Layer put arrowheads and text on layers of their own (Fill, to engrave them filled)." },
   { title: "Title block", icons: ["sheet"],
     text: "Adds a frame and a title block, at a scale. Fill it in on the panel that opens." },
   { title: "Send", icons: ["send", "pdf"],
