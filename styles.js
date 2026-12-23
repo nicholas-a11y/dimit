@@ -33,8 +33,8 @@ export const BUILT_IN = [
   { id: "asme", name: "ASME (mm)", note: "level text in the line, 12.5", style: { ...BASE, zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3, textTurn: "h", textPos: "inline", gap: 1.5, extend: 3, offset: 10, centreSize: 1.5 } },
   // ASME Y14.5 inch drawings: level text in a break in the line, no zero before the point (.500);
   // 1/8" text and arrows, 1/16" gap, 1/8" overshoot, first line 3/8" out
-  { id: "inch", name: "Inches (ASME)", note: "level text in the line, .500", style: { ...BASE, units: "in", zeros: "lead", decimals: 3, angleDecimals: 1, textTurn: "h", textPos: "inline", textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.09) } },
-  // shop drawings: fractions with the inch mark, the same sizes as Inches
+  { id: "inch", name: "ASME (inches)", note: "level text in the line, .500", style: { ...BASE, units: "in", zeros: "lead", decimals: 3, angleDecimals: 1, textTurn: "h", textPos: "inline", textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.09) } },
+  // shop drawings: fractions with the inch mark, the same sizes as ASME (inches)
   { id: "wood", name: "Woodwork (fractions)", note: 'inches to 1/16"', style: { ...BASE, units: "in", numbers: "frac", frac: 16, mark: "sym", decimals: 0, angleDecimals: 0, textSize: inch(0.125), arrow: inch(0.125), gap: inch(0.0625), extend: inch(0.125), offset: inch(0.375), centreSize: inch(0.08) } },
   // metric building drawings: 45° ticks (ISO 129-1 allows oblique strokes), 3.5 mm text above the
   // line, whole mm, the dimension line run on past the extension lines
