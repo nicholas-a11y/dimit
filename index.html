@@ -123,6 +123,10 @@
   #styleSel { min-width: 200px; max-width: 280px; }
   .plainBtn { height: 28px; padding: 0 10px; font-size: 13px; border: 1px solid #c9d1da; border-radius: 5px; background: #fff; }
   .plainBtn:hover { background: #e9edf2; }
+  .fontPick { display: flex; gap: 6px; min-width: 0; }
+  .fontPick input { flex: 1; min-width: 0; }
+  .fontPick .plainBtn { white-space: nowrap; padding: 0 8px; }
+  .fontNote { margin: -2px 0 2px 112px; font-size: 12px; }
   .plainBtn[aria-expanded=true] { background: #eaf2fd; border-color: #1a6be0; }
   #stylePanel { gap: 8px; }
   .previewBox summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: #3e4c59; padding: 2px 0; }
@@ -344,7 +348,9 @@
     <label class="srow" id="markRow" title="A unit mark after each number">Unit mark<select form="options" id="mark" name="mark"><option value="">None</option><option value="sym">"</option><option value="word">in</option></select></label>
     <label class="srow" title="Model scale: the numbers show the full-size lengths the drawing stands for. Text, arrows and gaps stay their real size; angles stay in degrees.">Model scale<span class="withUnit"><select id="scalePick" aria-label="Model scale"></select><span id="scaleOther" class="withUnit" hidden>1 :<input form="options" id="scale" name="scale" type="number" min="0.01" max="10000" step="any" aria-label="Scale, 1 to"></span></span></label>
     <div class="setHead">Text</div>
-    <label class="srow">Font<input form="options" id="font" name="font"></label>
+    <label class="srow" title="The font LightBurn writes the text in. A computer without it shows LightBurn's default font instead">Font<span class="fontPick"><input form="options" id="font" name="font" list="fontList" autocomplete="off" spellcheck="false"><button type="button" id="fontLoad" class="plainBtn" title="Ask for this computer's installed fonts and offer them in the Font field">List my fonts…</button></span></label>
+    <datalist id="fontList"></datalist>
+    <p id="fontNote" class="hint fontNote" hidden></p>
     <label class="srow">Size<span class="withUnit"><input form="options" id="textSize" name="textSize" type="number" min="0" step="any"><span class="u"></span></span></label>
     <label class="srow" title="Space between the text and the dimension line. Empty: 0.3 × the text size + 0.5 mm">Text gap<span class="withUnit"><input form="options" id="textGap" name="textGap" type="number" min="0" step="any" placeholder="auto"><span class="u"></span></span></label>
     <label class="srow" title="A dimension's own setting, in its text editor, overrides this">Direction<select form="options" id="textTurn" name="textTurn"><option value="aligned">Along the line</option><option value="h">Horizontal</option></select></label>

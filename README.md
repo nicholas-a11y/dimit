@@ -94,7 +94,7 @@ At the top of the Style panel, **Example part** shows the example part with one 
 | Layer | The layer the dimensions (and a sent title block) go on: T1, T2 or C00–C29. The swatch shows its LightBurn colour. | T1 | |
 | Arrows | The layer the arrowheads, dots and ticks go on: **Same** (the dimensions' layer) or a layer of their own. A C layer is sent as a Fill layer, so engraving fills the arrowheads; each dimension stays one group | Same | |
 | Text | The layer the text goes on, the same way: on a Fill layer of its own it engraves filled while the lines are scored | Same | |
-| Font | Any font name. LightBurn uses it if it's installed; otherwise LightBurn's default font. The PDF always uses Helvetica. | Arial | |
+| Font | Any font name (no commas): type it, or pick one of the suggestions. **List my fonts…** asks for this computer's installed fonts and offers those instead (kept for next time); in LightBurn answer **Yes** to its Permission Request ("wants to use your a feature"), which it asks again after each restart. Edge and Chrome ask once; Firefox and Safari can't list fonts. A computer without the font shows LightBurn's default font instead, and the field says so when the font isn't one most computers have. The PDF always uses Helvetica. | Arial | |
 | Text size | Height of the text (the font size) | 5 mm | 0.5–100 mm |
 | Text gap | Space between the text and the dimension line (or a diameter's line inside its circle). Empty: automatic, 0.3 × the text size + 0.5 mm (the field shows it) | automatic (2 mm) | 0–50 mm |
 | Written as | Inches only: **Decimals** (`3.938`), **Fractions** (`3 15/16`) or **Feet and inches** (`24'-3 1/2"`; under a foot `0'-5"`) | Decimals | |

@@ -67,7 +67,7 @@ export function saveMine(list) {
 export function clean(st) {
   const out = { ...BASE };
   if (UNITS[st?.units]) out.units = st.units;
-  if (typeof st?.font === "string" && st.font.trim()) out.font = st.font.trim().slice(0, 60);
+  if (typeof st?.font === "string" && st.font.trim() && !st.font.includes(",")) out.font = st.font.trim().slice(0, 60);
   if (Number.isInteger(st?.decimals) && st.decimals >= 0 && st.decimals <= 4) out.decimals = st.decimals;
   if (ROUNDS.includes(Number(st?.round))) out.round = Number(st.round);
   if (Number.isFinite(st?.scale) && st.scale >= 0.01 && st.scale <= 10000) out.scale = st.scale;

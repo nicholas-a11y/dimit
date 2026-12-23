@@ -1704,6 +1704,43 @@ function chainDims(at) {
     return d;
   });
 }
+// ---------- the Font field ----------
+// Suggestions: fonts nearly every Windows and Mac computer has, or (after List my fonts…) this
+// computer's own, kept in localStorage. LightBurn asks for the permission each time it starts, so
+// the list is kept and only asked for again when the button is pressed again. A font the computer
+// that opens the file doesn't have is replaced by LightBurn's default font, without a word.
+const COMMON_FONTS = ["Arial", "Arial Narrow", "Calibri", "Cambria", "Candara", "Consolas", "Courier New", "Georgia", "Segoe UI", "Tahoma", "Times New Roman", "Trebuchet MS", "Verdana"];
+const FONTS_KEY = "dimit-fonts";
+let myFonts = (() => { try { const l = JSON.parse(localStorage.getItem(FONTS_KEY) ?? "null"); return Array.isArray(l) ? l.filter((x) => typeof x === "string") : null; } catch { return null; } })();
+function fillFonts() {
+  const list = myFonts?.length ? myFonts : COMMON_FONTS;
+  $("fontList").replaceChildren(...list.filter((f) => !f.includes(",")).map((f) => new Option(f)));
+  showFontNote();
+}
+function showFontNote() {
+  const f = form.elements.font.value.trim(), note = $("fontNote");
+  const lower = (l) => (l ?? []).some((x) => x.toLowerCase() === f.toLowerCase());
+  let text = "";
+  if (f.includes(",")) text = "A font name can't contain a comma.";
+  else if (f && myFonts?.length && !lower(myFonts)) text = `${f} isn't one of this computer's fonts: LightBurn will use its default font.`;
+  else if (f && !lower(COMMON_FONTS)) text = `Not every computer has ${f}: where it's missing, LightBurn uses its default font.`;
+  note.textContent = text; note.hidden = !text;
+}
+$("fontLoad").addEventListener("click", async () => {
+  if (typeof window.queryLocalFonts !== "function") return setStatus("This browser can't list its fonts (Edge, Chrome and LightBurn can). Type a font name instead.", true);
+  setStatus(inLightBurn ? `Asking for this computer's fonts: answer Yes in ${appName()}'s Permission Request.` : "Asking for this computer's fonts…");
+  let fonts = [];
+  try { fonts = await window.queryLocalFonts(); } catch (err) { return setStatus(`The fonts couldn't be listed (${err.message}). Type a font name instead.`, true); }
+  const families = [...new Set(fonts.map((x) => x.family))].filter((f) => f && !f.includes(",")).sort((a, b) => a.localeCompare(b));
+  if (!families.length) return setStatus("No fonts were given: the permission was refused. Press List my fonts… again to be asked again, or type a font name.", true);
+  myFonts = families;
+  try { localStorage.setItem(FONTS_KEY, JSON.stringify(families)); } catch { /* not kept */ }
+  fillFonts();
+  setStatus(`${families.length} fonts listed: click the Font field (or type) to pick one. They're kept for next time.`);
+});
+form.elements.font.addEventListener("input", showFontNote);
+fillFonts();
+
 // Baseline (a tap of Alt while picking points in line): every dimension from the first point picked,
 // the nearest on the line clicked and each further one a row further out, away from the part.
 // Rows are 2 text heights + 2 mm apart (ISO 129 and ASME ask for 6-10 mm).
@@ -1982,7 +2019,7 @@ function adoptStyle(st) {
   for (const k of AUTO_LENGTHS) if (st[k] === "") { f[k].value = ""; delete exact[k]; } else length(k, st[k]);
   if (st.noteArrow === "" || ARROW_STYLES[st.noteArrow]) f.noteArrow.value = st.noteArrow;
   for (const k of ["arrowLayer", "textLayer"]) if (Number.isInteger(st[k])) f[k].value = st[k];
-  if (st.font) f.font.value = st.font;
+  if (st.font) { f.font.value = st.font; showFontNote(); }
   if (Number.isInteger(st.layer)) f.layer.value = st.layer;
   if (ARROW_STYLES[st.arrowStyle]) f.arrowStyle.value = st.arrowStyle;
   if (st.textTurn) f.textTurn.value = st.textTurn;

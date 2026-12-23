@@ -239,6 +239,7 @@ function check(o) {
   if (!ARROW_STYLES[arrowStyle]) throw new Error(`arrowStyle must be one of ${Object.keys(ARROW_STYLES).join(", ")}`);
   const font = String(o.font ?? "").trim();
   if (!font) throw new Error("font can't be empty");
+  if (font.includes(",")) throw new Error("A font name can't contain a comma");
   const tb = checkTitleBlock(o.tb ?? TB_DEFAULTS);
   tb.values = { ...tb.values, units }; // the title block always names the units the numbers are in
   const textTurn = String(o.textTurn ?? "aligned"), textPos = String(o.textPos ?? "above");
