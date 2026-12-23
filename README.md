@@ -80,7 +80,7 @@ Click **Title block** at the top. It turns the title block on and opens its pane
 
 The built-in styles are **Dimit** (the default below), **ISO (decimal comma)** (text along the line and above it, `12,5`, no zeros that say nothing), **ASME (level text in the line)** (level text in a break in the line, `12.5`, no trailing zeros), **Inches** (3 decimals with no zero before the point, `.500`, as ASME writes inches), **Woodwork (fractions)** (inches to 1/16", with "), **Ticks** (architect's ticks, whole mm), **Small, for engraving** (3 mm text, dots), **Architectural** (ticks, the dimension line running on past the extension lines, extension lines of one length clear of the drawing, feet and inches to 1/4"), and **HO**, **N** and **O model plans** (scale feet and inches at 1:87.1, 1:160 and 1:48, to the inch, with ticks). Built-in styles never change: change a field and the list shows **Dimit (changed)**; **Save as new…** keeps it as a style of your own, under **My styles**, where you can rename, update or delete it. Your styles are kept in this browser. Opening a project with dimensions from this tool takes on their style; if it isn't one of the list, the list says **From this project**.
 
-**Share…** gives a link to the style in the fields (name it first): anyone who opens it sees the style on the example part and can **Add to My styles** or **Just try it**. The link holds the style's settings only, nothing from your drawing; a link to a style you already have says so. Inside LightBurn or MillMage, a link you click opens your usual browser, which keeps its own styles: copy the link and use **Add from a link…** in the panel instead. A link made by a newer Dimit adds what this one knows and says what it left out.
+**Share…** gives a link to the style in the fields (name it first): anyone who opens it sees the style on the example part and can **Add to My styles** or **Just try it**. The link holds the style's settings only, nothing from your drawing; a link to a style you already have says so. Inside LightBurn or MillMage, a link you click opens your usual browser, which keeps its own styles: copy the link and use **Add from a link…** in the panel instead. A link made by a newer Dimit adds what this one knows and says what it left out. Posted in a forum (Discourse) or a chat app, the link shows a card: the style's name, what it is, and a small picture of the example part in the style.
 
 At the top of the Style panel, **Example part** shows the example part with one of each kind of dimension in the style you're editing, and changes as you change it (as Rhino shows an annotation style). It's open while your drawing has no dimensions yet; before you open a project, the example is drawn large in the drawing area instead.
 
@@ -157,11 +157,14 @@ The browser remembers your style, your own styles, snap settings and title block
 | `titleblock.js` | The drawing sheet: page sizes, title block templates and fields, the scale, and the layout used by the page and the file. |
 | `sample-part.js` | The demo part, loaded from the link in Help. |
 | `lib/` | The library that writes and checks `.lbrn2` files. |
-| `wrangler.jsonc`, `.assetsignore` | Hosting: Cloudflare serves the files that `.assetsignore` allows, at dimit.digitools.nz. |
+| `worker/index.js`, `worker/card.js` | The only server code: for a style link (`/s/<code>`), a small page with the card's title, description and picture for forums and chat apps, which then opens Dimit with the style offered; and the picture itself (`/s/<code>.png`), the example part drawn in the style by the page's own code. Nothing is stored: the style is in the link. |
+| `worker/resvg/` | [resvg-wasm](https://github.com/yisibl/resvg-js) 2.6.2, which turns the card's SVG into a PNG (MPL-2.0, `LICENSE-MPL-2.0.txt`). |
+| `worker/fonts/` | [Arimo](https://github.com/googlefonts/Arimo), the card's font (SIL Open Font License, `OFL.txt`). |
+| `wrangler.jsonc`, `.assetsignore` | Hosting: Cloudflare serves the files that `.assetsignore` allows, at dimit.digitools.nz; the Worker runs first only for `/s/*`. |
 
 ## Develop
 
-Serve the folder with any static web server (ES modules don't load from `file://`), for example `npx serve .`, and add its address in LightBurn under Web Tools > Manage User Tools. There is no server code.
+Serve the folder with any static web server (ES modules don't load from `file://`), for example `npx serve .`, and add its address in LightBurn under Web Tools > Manage User Tools. Only style links' cards need the Worker: `npx wrangler dev` serves the page and the Worker together.
 
 Pushing to `main` deploys automatically with Cloudflare Workers Builds (deploy command `npx wrangler deploy`). A new page file must also be added to `.assetsignore`, or it won't be served.
 
@@ -187,4 +190,4 @@ The page can't tell which program it's running in, so the wording follows the pr
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The files in `worker/resvg/` (MPL-2.0) and `worker/fonts/` (OFL-1.1) keep their own licences.

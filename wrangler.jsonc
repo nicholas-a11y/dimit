@@ -1,10 +1,17 @@
 {
-  // Static site only: no Worker script. The files .assetsignore allows are served as they are.
+  // The files .assetsignore allows are served as they are. The Worker runs first only for style
+  // links (/s/...), to give them a card with a picture; everything else goes straight to the files.
   "name": "dimit",
+  "main": "worker/index.js",
   "compatibility_date": "2026-11-20",
   "assets": {
-    "directory": "."
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/s/*"]
   },
+  "rules": [
+    { "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }
+  ],
   "routes": [
     { "pattern": "dimit.digitools.nz", "custom_domain": true }
   ],
