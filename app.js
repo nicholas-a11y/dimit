@@ -33,7 +33,7 @@ const NAMES = { s: "Select", h: "Horizontal", v: "Vertical", a: "Aligned", g: "A
 const LINEAR = ["Click a straight side (to its corners, past any rounding), or the first point.", "Click the second point.", "Click where the dimension line goes."];
 const CHAIN = [LINEAR[0], LINEAR[1], "Click where the dimension line goes, or click another point in line (a Cross on the dashed line) to add it to the chain."];
 const PROMPTS = {
-  s: ["Click a dimension to select it, or drag a window round several (Shift+click adds one, Ctrl+click adds or takes one away). Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it. Pan: right-drag, wheel-drag or Space+drag."],
+  s: ["Click a dimension to select it, or drag a window round several (Shift+click adds one, Ctrl+click adds or takes one away). Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it. Pan: right-drag or Space+drag."],
   h: CHAIN, v: CHAIN, a: CHAIN,
   d: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°; with Shift, come back to the centre to lock the line across the circle)."],
   r: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
@@ -2087,11 +2087,11 @@ function gripAt(p) {
 }
 
 // pointer: a click picks (or selects), the wheel zooms. A left-drag moves a handle or the selected
-// dimensions, or draws a selection window (Select, Overall size); a right-drag, a wheel-drag or
-// Space+left-drag pans.
+// dimensions, or draws a selection window (Select, Overall size); a right-drag or Space+left-drag
+// pans.
 svg.addEventListener("pointerdown", (e) => {
   if (editing) return;
-  const pan = e.button === 1 || (e.button === 0 && spaceHeld);
+  const pan = e.button === 0 && spaceHeld;
   down = { x: e.clientX, y: e.clientY, view: { ...view }, panning: pan, button: e.button }; // right: a pan once it moves
   svg.setPointerCapture(e.pointerId);
   if (pan) { e.preventDefault(); if (spaceHeld) svg.style.cursor = "grabbing"; return; }
@@ -2284,9 +2284,6 @@ svg.addEventListener("pointerup", (e) => {
 });
 svg.addEventListener("pointerleave", () => { if (drag) return; hover = null; snap = null; hoverLine = null; hoverArc = null; hoverSide = null; if (hot >= 0) hot = -1; renderDims(); renderOverlay(); });
 svg.addEventListener("contextmenu", (e) => e.preventDefault());
-// The wheel pressed: no browser autoscroll (Edge, Chrome on Windows), so a wheel-drag pans the drawing.
-svg.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
-svg.addEventListener("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
 svg.addEventListener("wheel", (e) => {
   e.preventDefault();
   const [x, y] = toWorld(e), f = Math.exp(e.deltaY * 0.0015), vy = -y;
