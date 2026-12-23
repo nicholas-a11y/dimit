@@ -21,7 +21,7 @@ export const STEPS = [
   { title: "Place it", icons: ["a"],
     text: "Click where the dimension goes. The faded preview shows it before you click." },
   { title: "Change it", icons: ["s", "undo"],
-    text: `Select a dimension to drag it, or double-click it to edit its text. Delete removes it, ${KEYS.undo} undoes. A right-click steps back like Esc, and with nothing selected it takes up the last tool again.` },
+    text: `Select a dimension to drag it, or double-click it to edit its text. Drag a window to select several. Delete removes, ${KEYS.undo} undoes. Pan with a right-drag, the wheel held down, or Space and drag.` },
   { title: "Style", icons: ["layer", "font", "textSize", "arrow"],
     text: "Pick a style on the third row: ↑ and ↓ try each one on your drawing. Edit styles… changes units, text, fonts and arrows, and saves or shares your own styles." },
   { title: "Title block", icons: ["sheet"],

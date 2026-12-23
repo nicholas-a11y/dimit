@@ -3,7 +3,7 @@
 // the hidden "dims" field, so the starter's contract (DEFAULTS <-> form fields, #send) still holds.
 
 import { DEFAULTS, LAYER_COLOURS, ARROW_STYLES, UNITS, FILE_NAME, makeFile, makeProject, grips, moveGrip, crossing, angleRay, arrowOutside, label, shareJoints, boxOfShapes, sheetFor, union, setTextMeasure, SHX_SCALE, isShx, SCALES, NUMBERS, FRACS, MARKS, SEPS, ZEROS, CENTRES, FITS } from "./tool.js";
-import { readDrawing, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, sideAt, mainDirection, frameDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
+import { readDrawing, outlines, flatten, findSnap, trackLines, SNAP_KINDS, nearestCircle, nearestItem, nearestOutline, nearestLine, nearestArc, sideAt, mainDirection, frameDirection, edgeDirection, boxAlong, defaultMaterialLayer } from "./read.js";
 import { recognise } from "./recognise.js";
 import { lightBurnSvgToProject, isLightBurnSvg } from "./svg.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
@@ -33,12 +33,12 @@ const NAMES = { s: "Select", h: "Horizontal", v: "Vertical", a: "Aligned", g: "A
 const LINEAR = ["Click a straight side (to its corners, past any rounding), or the first point.", "Click the second point.", "Click where the dimension line goes."];
 const CHAIN = [LINEAR[0], LINEAR[1], "Click where the dimension line goes, or click another point in line (a Cross on the dashed line) to add it to the chain."];
 const PROMPTS = {
-  s: ["Click a dimension to select it. Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it."],
+  s: ["Click a dimension to select it, or drag a window round several (Shift+click adds one, Ctrl+click adds or takes one away). Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it. Pan: right-drag, wheel-drag or Space+drag."],
   h: CHAIN, v: CHAIN, a: CHAIN,
   d: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°; with Shift, come back to the centre to lock the line across the circle)."],
   r: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes (hold Shift for steps of 45°)."],
-  o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added, along its turn if it's turned (hover a straight edge to measure along that one). Shift+click: the whole object or group."],
+  o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added, along its turn if it's turned (hover a straight edge to measure along that one). To size several together, drag a window round them or Shift+click each, then click."],
 };
 const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line, or click empty space for its angle from horizontal or vertical: the corner is the end you move towards; move out sideways for horizontal, up or down for vertical (where you click picks which angle).", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
 const ANGLE_POINTS = [ANGLE_LINES[0], "Click the vertex: the corner, or an arc's centre.", "Click the other end.", ANGLE_LINES[2]];
@@ -452,8 +452,9 @@ const snapOn = (() => {
   const dflt = { end: true, near: false, mid: true, cen: true, int: true, perp: true, tan: true, quad: true, knot: false, disable: false };
   try { return { ...dflt, ...JSON.parse(localStorage.getItem(SNAP_KEY) ?? "{}") }; } catch { return dflt; }
 })();
-let shiftHeld = false; // Size: Shift picks the whole object, not one outline
-const sizeTarget = (p) => (drawing && p ? (shiftHeld ? nearestItem : nearestOutline)(drawing, p, tol()) : null);
+let shiftHeld = false;
+let sizeWhole = false; // Size: the whole object or group, not one outline (a tap of Alt steps to it)
+const sizeTarget = (p) => (drawing && p ? (sizeWhole ? nearestItem : nearestOutline)(drawing, p, tol()) : null);
 let altHeld = false; // Alt suspends the snaps while held (as in Rhino)
 let lastTool = null; // the last dimension tool used: a right-click in an idle Select takes it up again
 let swapNext = false; // a tap of Alt: the diameter or radius being placed has its arrows swapped
@@ -623,6 +624,12 @@ function addTrack(p) {
 }
 let view = null;             // { x, y, w, h }: the SVG viewBox (y is flipped: v = -y)
 let sel = -1;                // selected dimension
+let group = [];              // several dimensions selected (two or more; sel is then -1)
+const chosen = () => (group.length ? group : sel >= 0 ? [sel] : []);
+let sizeSet = [];            // Overall size: outlines (or whole shapes) picked to be sized together
+let spaceHeld = false;       // Space held over the drawing: a left-drag pans
+let down = null;             // the pointer pressed on the drawing (pointerdown to pointerup)
+let winBox = null;           // the selection window being dragged: { a, b } in mm, cross: right to left
 let hot = -1;                // dimension under the pointer (Select)
 let drag = null;             // dragging a handle: { i, keys, snap, moved }
 let editing = null;          // the text editor: { i, orig } for a dimension, { leader } for a new leader
@@ -930,10 +937,40 @@ function sizeDims(it, deg = 0) {
 const near2 = (a, b) => Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4;
 const alreadyThere = (d) => dims.some((e) => e.type === d.type && e.p1 && ((near2(e.p1, d.p1) && near2(e.p2, d.p2)) || (near2(e.p1, d.p2) && near2(e.p2, d.p1))));
 const newSizeDims = (it, p) => sizeDims(it, sizeAngle(it, p)).filter((d) => !alreadyThere(d));
+// The outlines (or shapes) picked with a window or Shift+click, as one part.
+const sizeGroup = () => (sizeSet.length ? { segs: sizeSet.flatMap((o) => o.segs), box: sizeSet.map((o) => o.box).reduce(union) } : null);
+// A tap of Alt steps through the ways Size can measure: the outline along its turn, square to the
+// page, then the whole object or group each way. Ways that give what's shown now are skipped.
+const SIZE_WAYS = [[false, false], [true, false], [false, true], [true, true]]; // [square, whole]
+function sizeLook(sq, wh) {
+  const was = [sizeSquare, sizeWhole];
+  [sizeSquare, sizeWhole] = [sq, wh];
+  try {
+    const it = sizeGroup() ?? sizeTarget(hover);
+    return it ? JSON.stringify([it.box, sizeAngle(it, sizeSet.length ? null : hover)]) : null;
+  } finally { [sizeSquare, sizeWhole] = was; }
+}
+function nextSizeWay() {
+  const now = SIZE_WAYS.findIndex(([q, w]) => q === sizeSquare && w === sizeWhole), shown = sizeLook(sizeSquare, sizeWhole);
+  for (let k = 1; k <= 4; k++) {
+    const [q, w] = SIZE_WAYS[(now + k) % 4];
+    if (k === 4 || !shown || sizeLook(q, w) !== shown) { [sizeSquare, sizeWhole] = [q, w]; break; }
+  }
+  prompt(); refreshSnap();
+}
+function addSize(it, p) {
+  sizeSet = [];
+  const all = sizeDims(it, sizeAngle(it, p)), add = all.filter((d) => !alreadyThere(d));
+  if (!all.length) return setStatus("That part is a single point, so it has no size.", true);
+  if (!add.length) return setStatus(`That already has its ${all.length > 1 ? "width and height" : all[0].type === "v" ? "height" : "width"}. Click another outline. ${backHint()}`, true);
+  commit([...dims, ...add]);
+  prompt(); refreshSnap();
+}
 
 /** The dimension (or, for Size, dimensions) the next click would add, to show faded. */
 function pending() {
   if (!hover) return null;
+  if (mode === "o" && sizeSet.length) { const g = sizeGroup(); return newSizeDims(g, null); }
   if (mode === "o") { const it = sizeTarget(hover); return it ? newSizeDims(it, hover) : null; }
   const at = aim();
   if ("hva".includes(mode) && picks.length >= 2) return chainPoint() || inChain() ? null : chainDims(at);
@@ -969,7 +1006,8 @@ function renderDims() {
   pdfHint(p.shapes.slice(0, dims.length));
   p.shapes.slice(0, dims.length).forEach((s, i) => {
     const g = el("g", { "data-i": i, class: "dim" }, gDims);
-    drawShape(s, [1, 0, 0, 1, 0, 0], g, i === sel ? "#d81b60" : byLayer, i === hot || i === sel ? 2 : 1, mode === "s");
+    const on = i === sel || group.includes(i);
+    drawShape(s, [1, 0, 0, 1, 0, 0], g, on ? "#d81b60" : byLayer, i === hot || on ? 2 : 1, mode === "s");
   });
   $("layerSwatch").style.background = dimColour();
   for (const k of ["arrowLayer", "textLayer"]) { const v = Number(form.elements[k].value); $(k + "Swatch").style.background = colour(v >= 0 ? v : Number(form.elements.layer.value)); }
@@ -1054,10 +1092,11 @@ function renderOverlay() {
     const c = picks[0] ?? nearestCircle(drawing, hover, tol());
     if (c) el("circle", { cx: c.c[0], cy: c.c[1], r: c.r, fill: "none", stroke: "#e07b00", "stroke-width": 3, opacity: 0.6, "vector-effect": "non-scaling-stroke" }, gOverlay);
   }
-  if (mode === "o" && hover && drawing) {
-    const it = sizeTarget(hover);
+  if (mode === "o" && drawing && (hover || sizeSet.length)) {
+    const it = sizeGroup() ?? sizeTarget(hover);
     const m = 4 * k; // a margin, so a straight line's flat box still shows
-    const deg = it ? sizeAngle(it, hover) : 0;
+    const deg = it ? sizeAngle(it, sizeSet.length ? null : hover) : 0;
+    if (sizeSet.length && shiftHeld && hover) { const h = sizeTarget(hover); if (h) el("path", { d: segPath(h.segs), fill: "none", stroke: "#e07b00", "stroke-width": 1.5, "stroke-dasharray": "3 2", "vector-effect": "non-scaling-stroke" }, gOverlay); }
     if (it && !deg) el("rect", { x: it.box[0] - m, y: it.box[1] - m, width: it.box[2] - it.box[0] + 2 * m, height: it.box[3] - it.box[1] + 2 * m, fill: "rgba(224,123,0,.08)", stroke: "#e07b00", "stroke-dasharray": "4 3", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
     if (it && deg) { // the box turned with the part
       const [u0, v0, u1, v1] = boxAlong(it.segs, deg), r = (deg * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
@@ -1066,53 +1105,117 @@ function renderOverlay() {
     }
     if (it?.segs.length) el("path", { d: segPath(it.segs), fill: "none", stroke: "#e07b00", "stroke-width": 2.5, opacity: 0.7, "vector-effect": "non-scaling-stroke" }, gOverlay);
   }
+  if (winBox) { // the selection window: solid takes what's inside, dashed also what it touches
+    const [x0, x1] = [winBox.a[0], winBox.b[0]].sort((p, q) => p - q), [y0, y1] = [winBox.a[1], winBox.b[1]].sort((p, q) => p - q);
+    el("rect", { x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: winBox.cross ? "rgba(30,160,60,.08)" : "rgba(26,107,224,.08)", stroke: winBox.cross ? "#1e9e3c" : "#1a6be0", "stroke-dasharray": winBox.cross ? "5 3" : "none", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, gOverlay);
+  }
   placeToolbar();
 }
 
 // ---------- the selected dimension: toolbar, text editor ----------
 
 const toolbar = $("seltools"), editor = $("editor"), editBox = $("editText");
+let placeOpen = false; // the toolbar's Text… rows, for several dimensions at once
+const OWN = ["turn", "pos", "out"]; // a dimension's own text settings, over the style's
 function placeToolbar() {
-  const g = sel >= 0 && mode === "s" && !editing && !drag && gDims.querySelector(`[data-i="${sel}"]`);
-  toolbar.hidden = !g;
-  if (!g) return;
-  // a note: Leader and Box switch its leader and its box on and off
-  const note = dims[sel].type === "l";
+  const c = chosen(), gs = mode === "s" && !editing && !drag && !down?.moving ? c.map((i) => gDims.querySelector(`[data-i="${i}"]`)).filter(Boolean) : [];
+  toolbar.hidden = !gs.length;
+  if (!gs.length) return;
+  const many = c.length > 1, ds = c.map((i) => dims[i]);
+  $("selEdit").hidden = many;
+  $("selCount").hidden = !many; $("selCount").textContent = `${c.length} selected`;
+  // notes: Leader and Box switch their leader and their box on and off
+  const note = ds.every((d) => d.type === "l");
   $("selLeader").hidden = $("selBox").hidden = !note;
-  // a diameter or radius: Arrow outside swaps its arrows (as a tap of Alt does)
-  const round = "dr".includes(dims[sel].type);
+  // diameters and radii: Arrow outside swaps their arrows (as a tap of Alt does)
+  const round = ds.every((d) => "dr".includes(d.type));
   $("selArrows").hidden = !round;
-  if (round) try { $("selArrows").setAttribute("aria-pressed", String(arrowOutside(read(), dims[sel]))); } catch { /* a bad style field */ }
-  if (note) { $("selLeader").setAttribute("aria-pressed", String(!!dims[sel].p)); $("selBox").setAttribute("aria-pressed", String(!!dims[sel].box)); }
-  const r = g.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+  if (round) try { const o = read(); $("selArrows").setAttribute("aria-pressed", String(ds.every((d) => arrowOutside(o, d)))); } catch { /* a bad style field */ }
+  if (note) { $("selLeader").setAttribute("aria-pressed", String(ds.every((d) => !!d.p))); $("selBox").setAttribute("aria-pressed", String(ds.every((d) => !!d.box))); }
+  // several: Text… sets the text's direction, place and fit for all of them; Use the style clears that
+  const texty = many && ds.some((d) => "hvag".includes(d.type));
+  $("selText").hidden = !texty;
+  $("selText").setAttribute("aria-expanded", String(texty && placeOpen));
+  $("selPlace").hidden = !(texty && placeOpen);
+  if (texty && placeOpen) showGroupPlace(ds);
+  $("selPlain").hidden = !(many && ds.some((d) => OWN.some((k) => d[k] !== undefined)));
+  const rs = gs.map((g) => g.getBoundingClientRect()), w = wrap.getBoundingClientRect();
+  const r = { right: Math.max(...rs.map((q) => q.right)), top: Math.min(...rs.map((q) => q.top)) };
   const x = Math.min(Math.max(r.right - w.left + 6, 4), w.width - toolbar.offsetWidth - 4);
   const y = Math.min(Math.max(r.top - w.top - toolbar.offsetHeight - 6, 4), w.height - toolbar.offsetHeight - 4);
   toolbar.style.left = `${x}px`; toolbar.style.top = `${y}px`;
 }
 function select(i) {
-  sel = i;
+  sel = i; group = []; placeOpen = false;
   renderDims(); renderOverlay();
   if (i >= 0) setStatus(`Selected: ${NAMES[dims[i].type]}. Drag a handle to move it; double-click or Enter to change its text; Delete removes it.${"dr".includes(dims[i].type) ? ` Tap ${KEYS.alt} to swap the arrows.` : ""} ${backHint()}`);
   else prompt();
 }
-function removeSelected() {
-  if (sel < 0) return;
-  const next = dims.filter((_, j) => j !== sel);
-  sel = -1; hot = -1;
-  commit(next);
-  setStatus(`Dimension removed. ${KEYS.undo} brings it back.`);
+// Several dimensions selected: by a window, Shift+click (adds) or Ctrl+click (adds or takes away).
+function selectMany(list) {
+  const u = [...new Set(list)].filter((i) => i >= 0 && i < dims.length).sort((p, q) => p - q);
+  if (u.length < 2) return select(u.length ? u[0] : -1);
+  group = u; sel = -1; hot = -1; placeOpen = false;
+  renderDims(); renderOverlay();
+  setStatus(`${u.length} dimensions selected. Drag one of them to move them all; the toolbar changes them together; Delete removes them. ${backHint()}`);
 }
+function removeSelected() {
+  const c = chosen();
+  if (!c.length) return;
+  const next = dims.filter((_, j) => !c.includes(j));
+  sel = -1; hot = -1; group = [];
+  commit(next);
+  setStatus(c.length === 1 ? `Dimension removed. ${KEYS.undo} brings it back.` : `${c.length} dimensions removed. ${KEYS.undo} brings them back.`);
+}
+// Every selected dimension that f gives a new version of (f returns null to leave one), as one undo step.
+function changeChosen(f) {
+  const c = chosen();
+  const next = dims.map((d, j) => (c.includes(j) ? f(structuredClone(d)) ?? d : d));
+  if (JSON.stringify(next) !== JSON.stringify(dims)) commit(next);
+}
+// Text… for several: each row's button is lit when all the dimensions it applies to have that setting.
+function showGroupPlace(ds) {
+  const f = form.elements, rows = { turn: f.textTurn.value, pos: f.textPos.value };
+  for (const b of $("selPlace").querySelectorAll("[data-gturn], [data-gpos], [data-gout]")) {
+    const key = b.dataset.gturn ? "turn" : b.dataset.gpos ? "pos" : "out", v = b.dataset.gturn ?? b.dataset.gpos ?? b.dataset.gout;
+    const fits = ds.filter((d) => (key === "out" ? "hva" : "hvag").includes(d.type));
+    b.closest(".editRow").hidden = !fits.length;
+    const own = (d) => (d[key] === undefined || (key !== "out" && d[key] === rows[key]) ? "style" : String(d[key]));
+    b.setAttribute("aria-pressed", String(fits.length > 0 && fits.every((d) => own(d) === v)));
+    b.hidden = key !== "out" && v === rows[key]; // the same as Style
+    if (v === "style") b.textContent = key === "out" ? "Style" : `Style: ${STYLE_NAMES[rows[key]]}`;
+  }
+}
+$("selText").addEventListener("click", () => { placeOpen = !placeOpen; placeToolbar(); });
+$("selPlace").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-gturn], [data-gpos], [data-gout]");
+  if (!b) return;
+  const key = b.dataset.gturn ? "turn" : b.dataset.gpos ? "pos" : "out", v = b.dataset.gturn ?? b.dataset.gpos ?? b.dataset.gout;
+  changeChosen((d) => {
+    if (!(key === "out" ? "hva" : "hvag").includes(d.type)) return null;
+    if (v === "style") delete d[key]; else d[key] = key === "out" ? Number(v) : v;
+    return d;
+  });
+});
+$("selPlain").addEventListener("click", () => {
+  changeChosen((d) => { for (const k of OWN) delete d[k]; return d; });
+  setStatus(`Text direction, place and fit follow the style again. ${KEYS.undo} undoes.`);
+});
 $("selEdit").addEventListener("click", () => openEditor(sel));
 // A note's leader off leaves the text where it is; back on, the arrow starts below and to the left
 // of the text, ready to be dragged where it should point.
+// Several notes: on for all unless all have it, then off for all.
 function toggleNote(key) {
-  if (sel < 0 || dims[sel]?.type !== "l") return;
-  const d = structuredClone(dims[sel]);
-  if (key === "box") { if (d.box) delete d.box; else d.box = true; }
-  // Leader off keeps the arrow point (pWas), so turning it back on puts it where it was.
-  else if (d.p) { d.pWas = d.p; delete d.p; }
-  else { const h = read().textSize * UNITS[units]; d.p = d.pWas ?? [d.at[0] - 3 * h, d.at[1] - 3 * h]; delete d.pWas; }
-  commit(dims.map((x, j) => (j === sel ? d : x)));
+  const ds = chosen().map((i) => dims[i]);
+  if (!ds.length || ds.some((d) => d.type !== "l")) return;
+  const on = !ds.every((d) => (key === "box" ? d.box : d.p));
+  changeChosen((d) => {
+    if (key === "box") { if (on) d.box = true; else delete d.box; }
+    // Leader off keeps the arrow point (pWas), so turning it back on puts it where it was.
+    else if (!on && d.p) { d.pWas = d.p; delete d.p; }
+    else if (on && !d.p) { const h = read().textSize * UNITS[units]; d.p = d.pWas ?? [d.at[0] - 3 * h, d.at[1] - 3 * h]; delete d.pWas; }
+    return d;
+  });
 }
 $("selLeader").addEventListener("click", () => toggleNote("leader"));
 $("selBox").addEventListener("click", () => toggleNote("box"));
@@ -1457,6 +1560,7 @@ function commit(next) {
   if (history.length > 200) history.shift();
   dims = next;
   if (sel >= dims.length) sel = -1;
+  group = group.filter((i) => i < dims.length); if (group.length < 2) group = [];
   changed();
 }
 function undo() {
@@ -1464,12 +1568,14 @@ function undo() {
   if (!history.length) return setStatus("Nothing to undo.");
   future.push(JSON.stringify(dims)); dims = JSON.parse(history.pop());
   if (sel >= dims.length) sel = -1;
+  group = group.filter((i) => i < dims.length); if (group.length < 2) group = [];
   changed(); setStatus(`Undone. ${KEYS.redo} redoes.`);
 }
 function redo() {
   if (!future.length) return setStatus("Nothing to redo.");
   history.push(JSON.stringify(dims)); dims = JSON.parse(future.pop());
   if (sel >= dims.length) sel = -1;
+  group = group.filter((i) => i < dims.length); if (group.length < 2) group = [];
   changed(); setStatus("Redone.");
 }
 
@@ -1481,7 +1587,10 @@ function prompt() {
     let out = null; try { out = arrowOutside(read(), { r: picks[0].r, one: swapNext }); } catch { /* a bad style field */ }
     if (out !== null) text += ` Arrows: ${out ? "one pointing in from outside" : "on the circle"} (tap ${KEYS.alt} for ${out ? "arrows on the circle" : "one from outside"}).`;
   }
-  if (mode === "o") text += sizeSquare ? ` Square to the page, even for a turned part (tap ${KEYS.alt} to measure turned parts along their turn).` : ` Tap ${KEYS.alt} to measure square to the page, even a turned part.`;
+  if (mode === "o") {
+    if (sizeSet.length) text = `${sizeSet.length} picked: click (or Enter) to add their overall size. Shift+click adds or takes away one; Shift+window adds more.`;
+    text += ` Now: ${sizeWhole ? "whole objects" : "outlines"}, ${sizeSquare ? "square to the page" : "along their turn"} (tap ${KEYS.alt} for the next way).`;
+  }
   // a side picked with rounded ends: to its corners or flat, and what a tap of Alt does
   const sp = pickedSide();
   if ("hva".includes(mode) && picks.length >= 2 && !(sp && picks.length === 2 && rounded(sp.side)))
@@ -1504,18 +1613,19 @@ function altTapped() {
     if (picks.length === 2 && sp && rounded(sp.side)) toggleSideFlat();
     else { baseline = !baseline; prompt(); renderDims(); renderOverlay(); }
   } else if (mode === "o") {
-    sizeSquare = !sizeSquare; prompt(); refreshSnap();
+    nextSizeWay();
   } else if ("dr".includes(mode)) {
     swapNext = !swapNext; prompt(); renderDims(); renderOverlay();
-  } else if (mode === "s" && sel >= 0 && !editing && "dr".includes(dims[sel].type)) swapArrows();
+  } else if (mode === "s" && !editing && chosen().length && chosen().every((i) => "dr".includes(dims[i].type))) swapArrows();
 }
 function swapArrows() {
-  if (sel < 0 || !"dr".includes(dims[sel]?.type)) return;
-  const d = { ...dims[sel] };
-  if (d.one) delete d.one; else d.one = true;
-  commit(dims.map((x, j) => (j === sel ? d : x)));
-  let out = d.one === true; try { out = arrowOutside(read(), d); } catch { /* a bad style field */ }
-  setStatus(`Arrows swapped: ${out ? "one pointing in from outside" : "on the circle"}. Tap ${KEYS.alt} again to swap back.`);
+  const ds = chosen().map((i) => dims[i]);
+  if (!ds.length || ds.some((d) => !"dr".includes(d.type))) return;
+  let o; try { o = read(); } catch { return; }
+  // one: swap it; several: all arrows outside unless they all are, then all on the circle
+  const out = ds.length === 1 ? !arrowOutside(o, ds[0]) : !ds.every((d) => arrowOutside(o, d));
+  changeChosen((d) => { if (arrowOutside(o, d) !== out) { if (d.one) delete d.one; else d.one = true; } return d; });
+  setStatus(`Arrows ${ds.length > 1 ? "set" : "swapped"}: ${out ? "pointing in from outside" : "on the circle"}. Tap ${KEYS.alt} again to swap back.`);
 }
 
 // ---------- modes and picking ----------
@@ -1524,7 +1634,8 @@ function setMode(m) {
   if (editing) closeEditor(true);
   mode = m; picks = []; sidePick = null; hoverSide = null; hot = -1; swapNext = false; resetAcross(); forgetTracks();
   if (m !== "s") lastTool = m;
-  if (m !== "s") sel = -1;
+  if (m !== "s") { sel = -1; group = []; }
+  sizeSet = [];
   for (const b of document.querySelectorAll("button.mode")) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
   svg.style.cursor = m === "s" ? "default" : "crosshair";
   prompt(); refreshSnap();
@@ -1615,11 +1726,17 @@ function click(p) {
     }
   } else if (mode === "o") {
     const it = sizeTarget(p);
-    if (!it) return setStatus("No part there. Click on a shape's outline.", true);
-    const all = sizeDims(it, sizeAngle(it, p)), add = all.filter((d) => !alreadyThere(d));
-    if (!all.length) return setStatus("That part is a single point, so it has no size.", true);
-    if (!add.length) return setStatus(`That outline already has its ${all.length > 1 ? "width and height" : all[0].type === "v" ? "height" : "width"}. Click another outline. ${backHint()}`, true);
-    commit([...dims, ...add]);
+    if (shiftHeld) { // Shift+click: one more outline to size together, or one less
+      if (!it) return setStatus("No part there. Shift+click on a shape's outline to add it.", true);
+      const k = sizeSet.indexOf(it);
+      if (k >= 0) sizeSet.splice(k, 1); else sizeSet.push(it);
+    } else if (sizeSet.length) {
+      if (it && !sizeSet.includes(it)) sizeSet.push(it);
+      return addSize(sizeGroup(), null);
+    } else {
+      if (!it) return setStatus("No part there. Click on a shape's outline, or drag a window round several.", true);
+      return addSize(it, p);
+    }
   }
   prompt(); refreshSnap();
 }
@@ -1969,18 +2086,96 @@ function gripAt(p) {
   return best;
 }
 
-// pointer: a click picks (or selects), a drag pans (or moves a handle), the wheel zooms
-let down = null;
+// pointer: a click picks (or selects), the wheel zooms. A left-drag moves a handle or the selected
+// dimensions, or draws a selection window (Select, Overall size); a right-drag, a wheel-drag or
+// Space+left-drag pans.
 svg.addEventListener("pointerdown", (e) => {
   if (editing) return;
-  down = { x: e.clientX, y: e.clientY, view: { ...view }, panning: e.button === 1, button: e.button }; // right: a pan once it moves
+  const pan = e.button === 1 || (e.button === 0 && spaceHeld);
+  down = { x: e.clientX, y: e.clientY, view: { ...view }, panning: pan, button: e.button }; // right: a pan once it moves
   svg.setPointerCapture(e.pointerId);
-  if (e.button === 1) e.preventDefault();
+  if (pan) { e.preventDefault(); if (spaceHeld) svg.style.cursor = "grabbing"; return; }
   if (e.button === 0 && mode === "s") {
     const g = gripAt(toWorld(e));
-    if (g) { drag = { i: sel, keys: g.keys, snap: g.snap, moved: false, before: JSON.stringify(dims), one: dims[sel].one === true }; down = null; resetAcross(dims[sel].type === "d" ? dims[sel] : null); }
+    if (g) { drag = { i: sel, keys: g.keys, snap: g.snap, moved: false, before: JSON.stringify(dims), one: dims[sel].one === true }; down = null; resetAcross(dims[sel].type === "d" ? dims[sel] : null); return; }
+    // pressed on a selected dimension: a drag moves all the selected ones
+    const i = dimAt(e);
+    if (i >= 0 && chosen().includes(i) && !e.shiftKey && !e.ctrlKey && !e.metaKey) down.move = { at: toWorld(e), before: JSON.stringify(dims) };
   }
 });
+// The selected dimensions moved by the pointer's travel: each one's place (its line, arc, label or
+// note text), not what it measures.
+function moveChosen(e) {
+  const m = down.move, p = toWorld(e), dx = p[0] - m.at[0], dy = p[1] - m.at[1], c = chosen();
+  const next = JSON.parse(m.before).map((d, j) => {
+    if (!c.includes(j) || !d.at) return d;
+    const e2 = { ...d, at: [d.at[0] + dx, d.at[1] + dy] };
+    delete e2.edge; // placed by hand now: no longer follows the offset
+    return e2;
+  });
+  if (valid(next)) { dims = next; syncDims(); }
+  renderDims(); renderOverlay();
+}
+// What a window takes: fully inside it, or (dragged right to left) anything it touches too.
+function segCrossesRect(a, b, r) { // Liang-Barsky: does segment a-b meet rectangle r = [x0, y0, x1, y1]?
+  let t0 = 0, t1 = 1;
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  for (const [p, q] of [[-dx, a[0] - r[0]], [dx, r[2] - a[0]], [-dy, a[1] - r[1]], [dy, r[3] - a[1]]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const t = q / p;
+    if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+  }
+  return true;
+}
+const boxInside = (b, r) => b[0] >= r[0] && b[2] <= r[2] && b[1] >= r[1] && b[3] <= r[3];
+const boxMeets = (b, r) => b[0] <= r[2] && b[2] >= r[0] && b[1] <= r[3] && b[3] >= r[1];
+function windowRect(e) { // in mm: [x0, y0, x1, y1]
+  const a = toWorld({ clientX: down.x, clientY: down.y }), b = toWorld(e);
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+}
+function outlinesInWindow(r, cross) {
+  if (!drawing) return [];
+  const all = sizeWhole ? drawing.items : drawing.items.flatMap((it) => outlines(it));
+  return all.filter((o) => boxInside(o.box, r) || (cross && boxMeets(o.box, r) && [...o.segs, ...(o.texts ?? [])].some((s) => {
+    const pts = flatten(s, 12);
+    return pts.some((p, i) => i > 0 && segCrossesRect(pts[i - 1], p, r));
+  })));
+}
+// Dimensions, by what's drawn on screen: inside = the whole group in the window; touching = a text's
+// box or a point along a line in it.
+function dimsInWindow(e, cross) {
+  const R = [Math.min(down.x, e.clientX), Math.min(down.y, e.clientY), Math.max(down.x, e.clientX), Math.max(down.y, e.clientY)], out = [];
+  for (const g of gDims.querySelectorAll(":scope > [data-i]")) {
+    const q = g.getBoundingClientRect();
+    if (!q.width && !q.height) continue;
+    const box = [q.left, q.top, q.right, q.bottom];
+    let hit = boxInside(box, R);
+    if (!hit && cross && boxMeets(box, R)) hit = [...g.querySelectorAll("*")].some((n) => {
+      if (n.tagName === "text" || n.tagName === "tspan") { const t = n.getBoundingClientRect(); return boxMeets([t.left, t.top, t.right, t.bottom], R); }
+      if (typeof n.getTotalLength !== "function") return false;
+      let len; try { len = n.getTotalLength(); } catch { return false; }
+      const m = n.getScreenCTM(); if (!m) return false;
+      const steps = Math.max(2, Math.min(400, Math.ceil(len / (2 * pxToMm())))), pts = [];
+      for (let s = 0; s <= steps; s++) { const p = n.getPointAtLength((len * s) / steps), sp = new DOMPoint(p.x, p.y).matrixTransform(m); pts.push([sp.x, sp.y]); }
+      return pts.some((p, i) => i > 0 && segCrossesRect(pts[i - 1], p, R));
+    });
+    if (hit) out.push(Number(g.dataset.i));
+  }
+  return out;
+}
+function finishWindow(e) {
+  const cross = e.clientX < down.x, add = e.shiftKey || e.ctrlKey || e.metaKey;
+  if (mode === "s") {
+    const hits = dimsInWindow(e, cross);
+    selectMany(add ? [...chosen(), ...hits] : hits);
+    if (!hits.length && !add) setStatus(`No dimensions in the window${cross ? "" : " (drag right to left to take what it touches too)"}. ${backHint()}`);
+  } else {
+    const hits = outlinesInWindow(windowRect(e), cross);
+    sizeSet = add ? [...new Set([...sizeSet, ...hits])] : hits;
+    prompt(); refreshSnap();
+    if (!sizeSet.length) setStatus(`Nothing in the window${cross ? "" : " (drag right to left to take what it touches too)"}. ${backHint()}`);
+  }
+}
 svg.addEventListener("pointermove", (e) => {
   altHeld = e.altKey; shiftHeld = e.shiftKey;
   if (drag) {
@@ -2006,13 +2201,21 @@ svg.addEventListener("pointermove", (e) => {
   }
   if (down) {
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
-    if (!down.panning && Math.hypot(dx, dy) > 4) down.panning = true;
+    if (!down.panning && !down.moving && !down.window && !down.dragged && Math.hypot(dx, dy) > 4) {
+      if (down.button === 2) down.panning = true;
+      else if (down.button === 0 && down.move) down.moving = true;
+      else if (down.button === 0 && "so".includes(mode)) down.window = true;
+      else down.dragged = true; // a left-drag in the other tools: nothing (and no click)
+    }
     if (down.panning) { const k = pxToMm(); setView({ ...down.view, x: down.view.x - dx * k, y: down.view.y - dy * k }); return; }
+    if (down.moving) { moveChosen(e); return; }
+    if (down.window) { winBox = { a: toWorld({ clientX: down.x, clientY: down.y }), b: toWorld(e), cross: e.clientX < down.x }; renderOverlay(); return; }
   }
   hover = toWorld(e);
+  if (spaceHeld) svg.style.cursor = "grab";
   if (mode === "s" && !editing) {
-    const h = gripAt(hover) ? sel : dimAt(e);
-    svg.style.cursor = gripAt(hover) ? "move" : h >= 0 ? "pointer" : "default";
+    const g = gripAt(hover), h = g ? sel : dimAt(e);
+    if (!spaceHeld) svg.style.cursor = g || (h >= 0 && chosen().includes(h)) ? "move" : h >= 0 ? "pointer" : "default";
     if (h !== hot) { hot = h; renderDims(); }
     renderOverlay();
     return;
@@ -2035,18 +2238,20 @@ function tap(e, i) {
 // What Esc and a right-click would do now, for the end of the hint.
 function backHint() {
   if (trackList().length) return "Esc or right-click: forget the tracked points.";
+  if (mode === "o" && sizeSet.length) return "Esc or right-click: let go of the picked outlines.";
   if ("hva".includes(mode) && picks.length > 2) return "Esc or right-click: take back the last point of the chain.";
   if (picks.length) return "Esc or right-click: start this one again.";
   if (mode !== "s") return "Esc or right-click: back to Select.";
-  if (sel >= 0) return "Esc or right-click: deselect.";
+  if (sel >= 0 || group.length) return "Esc or right-click: deselect.";
   return lastTool ? `Right-click: ${NAMES[lastTool]} again.` : "";
 }
 function escapeStep(right = false) {
   if (trackList().length) { forgetTracks(); refreshSnap(); }
+  else if (mode === "o" && sizeSet.length) { sizeSet = []; prompt(); refreshSnap(); }
   else if ("hva".includes(mode) && picks.length > 2) { picks.pop(); prompt(); refreshSnap(); }
   else if (picks.length) { picks = []; swapNext = false; resetAcross(); prompt(); refreshSnap(); }
   else if (mode !== "s") setMode("s");
-  else if (sel >= 0 || !right || !lastTool) select(-1);
+  else if (sel >= 0 || group.length || !right || !lastTool) select(-1);
   else setMode(lastTool);
 }
 svg.addEventListener("pointerup", (e) => {
@@ -2056,9 +2261,22 @@ svg.addEventListener("pointerup", (e) => {
     else tap(e, d.i); // pressed a handle without moving: a click on the dimension
     return;
   }
-  if (down && !down.panning && down.button === 0) {
-    if (mode === "s") tap(e, dimAt(e));
-    else click(toWorld(e));
+  if (down?.moving) {
+    const before = down.move.before; down = null;
+    if (JSON.stringify(dims) !== before) { history.push(before); future = []; lastTap = null; }
+    changed();
+    return;
+  }
+  if (down?.window) { finishWindow(e); down = null; winBox = null; renderOverlay(); return; }
+  if (down?.panning && spaceHeld) svg.style.cursor = "grab";
+  if (down && !down.panning && !down.dragged && down.button === 0) {
+    if (mode === "s") {
+      const i = dimAt(e), c = chosen();
+      // Shift+click adds a dimension to the selection, Ctrl+click adds it or takes it away
+      if (i >= 0 && (e.ctrlKey || e.metaKey)) selectMany(c.includes(i) ? c.filter((j) => j !== i) : [...c, i]);
+      else if (i >= 0 && e.shiftKey) selectMany([...c, i]);
+      else tap(e, i);
+    } else click(toWorld(e));
   }
   // a right-click without dragging: one step back, as Esc (a right-drag pans)
   if (down && !down.panning && down.button === 2 && !editing) escapeStep(true);
@@ -2077,6 +2295,13 @@ $("undo").addEventListener("click", undo);
 $("clear").addEventListener("click", () => { if (dims.length && confirm("Remove all dimensions?")) { picks = []; sel = -1; commit([]); prompt(); } });
 $("fit").addEventListener("click", fit);
 for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => {
+  // Space held with the pointer over the drawing: a left-drag pans (as in LightBurn and most editors)
+  if (e.key === " " && !e.target.closest?.("input, select, textarea") && (hover || spaceHeld)) {
+    e.preventDefault();
+    const on = type === "keydown";
+    if (spaceHeld !== on) { spaceHeld = on; svg.style.cursor = on ? "grab" : mode === "s" ? "default" : "crosshair"; }
+    return;
+  }
   if (e.key === "Shift" && shiftHeld !== (type === "keydown")) {
     shiftHeld = type === "keydown";
     if (mode === "o") refreshSnap();
@@ -2099,14 +2324,16 @@ for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => 
 });
 document.addEventListener("pointerdown", () => { altTap = null; }, true);
 document.addEventListener("wheel", () => { altTap = null; }, true);
-window.addEventListener("blur", () => { altTap = null; shiftHeld = false; if (altHeld) { altHeld = false; refreshSnap(); } });
+window.addEventListener("blur", () => { altTap = null; shiftHeld = false; if (spaceHeld) { spaceHeld = false; svg.style.cursor = mode === "s" ? "default" : "crosshair"; } if (altHeld) { altHeld = false; refreshSnap(); } });
 document.addEventListener("keydown", (e) => {
   if (e.target.closest?.("input, select, textarea") || $("help").open || $("keepDlg").open || $("addStyleDlg").open) return;
   const key = e.key.toLowerCase();
   if (e.key === "Escape") escapeStep();
   else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if ((e.ctrlKey || e.metaKey) && key === "y") { e.preventDefault(); redo(); }
-  else if ((e.key === "Delete" || e.key === "Backspace") && mode === "s" && sel >= 0) { e.preventDefault(); removeSelected(); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && mode === "s" && chosen().length) { e.preventDefault(); removeSelected(); }
+  else if ((e.ctrlKey || e.metaKey) && key === "a" && mode === "s") { e.preventDefault(); selectMany(dims.map((_, i) => i)); }
+  else if (e.key === "Enter" && mode === "o" && sizeSet.length) { e.preventDefault(); addSize(sizeGroup(), null); }
   else if (e.key === "Enter" && mode === "s" && sel >= 0) { e.preventDefault(); openEditor(sel); }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
     if (NAMES[key]) setMode(key); else if (key === "f") fit();
