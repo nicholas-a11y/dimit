@@ -32,9 +32,11 @@ const SVGNS = "http://www.w3.org/2000/svg";
 const NAMES = { s: "Select", h: "Horizontal", v: "Vertical", a: "Aligned", g: "Angle", d: "Diameter", r: "Radius", l: "Note", o: "Overall size" };
 const LINEAR = [`Click a straight side (to its corners, past any rounding), or the first point (hold ${KEYS.ctrl} for a point on a side: Near, Perpendicular, Tangent).`, "Click the second point.", "Click where the dimension line goes."];
 const CHAIN = [LINEAR[0], LINEAR[1], "Click where the dimension line goes, or click another point in line (a Cross on the dashed line) to add it to the chain."];
+// Horizontal and Vertical: any snap point joins (its own extension line runs to it); placing over one needs Alt held
+const CHAIN_HV = [LINEAR[0], LINEAR[1], `Click where the dimension line goes, or click more points to add them (at any height: each gets its own extension line; hold ${KEYS.alt} to place the line over a point).`];
 const PROMPTS = {
   s: ["Click a dimension to select it, or drag a window round several (Shift+click adds one, Ctrl+click adds or takes one away). Drag its handles to move it; double-click (or Enter) to change its text; Delete removes it. Pan: right-drag or Space+drag."],
-  h: CHAIN, v: CHAIN, a: CHAIN,
+  h: CHAIN_HV, v: CHAIN_HV, a: CHAIN,
   d: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°; with Shift, come back to the centre to lock the line across the circle)."],
   r: [`Click a circle. Tap ${KEYS.alt} to swap the arrows: one pointing in from outside, or arrows on the circle.`, "Click where the label goes (hold Shift for steps of 45°)."],
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes (hold Shift for steps of 45°)."],
@@ -1042,11 +1044,14 @@ function renderOverlay() {
     for (const p of picks) mark(p, "#e07b00", 3);
     if (picks.length === 1 && hover && mode !== "l") dash(picks[0], aim());
     const next = chainPoint();
-    if (next) { // the point that would join the chain, from the nearest point in line with it
+    if (next) { // the point that would join the chain: dashed along from the nearest point (in line
+      // with it if one is), then across to it when it's at another height
       const u = chainDir(), along = (q) => q[0] * u[0] + q[1] * u[1];
-      const on = picks.filter((q) => inLine(q, next, u));
-      const from = on.reduce((a, b) => (Math.abs(along(b) - along(next)) < Math.abs(along(a) - along(next)) ? b : a));
-      dash(from, next); mark(next, "#e07b00", 5);
+      const on = picks.filter((q) => inLine(q, next, u)), pool = on.length ? on : picks;
+      const from = pool.reduce((a, b) => (Math.abs(along(b) - along(next)) < Math.abs(along(a) - along(next)) ? b : a));
+      const t = along(next) - along(from), foot = [from[0] + u[0] * t, from[1] + u[1] * t];
+      dash(from, foot); if (!on.length) dash(foot, next);
+      mark(next, "#e07b00", 5);
     }
   }
   if (mode === "g") {
@@ -1635,7 +1640,7 @@ function prompt() {
   // a side picked with rounded ends: to its corners or flat, and what a tap of Alt does
   const sp = pickedSide();
   if ("hva".includes(mode) && picks.length >= 2 && !(sp && picks.length === 2 && rounded(sp.side)))
-    text += baseline ? ` Baseline: each dimension from the first point, a row each (tap ${KEYS.alt} for a chain).` : ` Points in line make a chain (tap ${KEYS.alt} for baseline: each from the first point).`;
+    text += baseline ? ` Baseline: each dimension from the first point, a row each (tap ${KEYS.alt} for a chain).` : ` ${mode === "a" ? "Points in line make" : "More points make"} a chain (tap ${KEYS.alt} for baseline: each from the first point).`;
   if (sp && picks.length === 2 && rounded(sp.side)) text += sp.flat ? ` Flat only: between the side's tangent points (tap ${KEYS.alt} to measure to its corners).` : ` To the side's corners, past its rounding (tap ${KEYS.alt} for flat only).`;
   setStatus(`${NAMES[mode]}: ${text} ${backHint()}`.trimEnd());
 }
@@ -1704,7 +1709,7 @@ function click(p) {
       }
       picks.push(p);
     } else if (inChain()) {
-      return setStatus(`${NAMES[mode]}: that point is in the chain already. Click the next point in line, or where the dimension line goes. ${backHint()}`);
+      return setStatus(`${NAMES[mode]}: that point is in the chain already. Click the next point${mode === "a" ? " in line" : ""}, or where the dimension line goes. ${backHint()}`);
     } else if (chainPoint()) {
       picks.push(chainPoint());
       prompt(); renderDims(); renderOverlay();
@@ -1798,13 +1803,15 @@ const inLine = (r, q, u) => Math.abs((q[0] - r[0]) * u[1] - (q[1] - r[1]) * u[0]
 function chainPoint() {
   if (!"hva".includes(mode) || picks.length < 2 || drag) return null;
   const u = chainDir(), along = (r) => r[0] * u[0] + r[1] * u[1];
-  // Horizontal and Vertical: in line with any picked point; Aligned: on the line through them all
-  const ok = (q) => q && (mode === "a" ? inLine(picks[0], q, u) : picks.some((r) => inLine(r, q, u)))
+  // Aligned: on the line through them all. Horizontal and Vertical: any point of its own (an end, a
+  // centre, a crossing...: only its x, or y, counts; its extension line runs to it), or anything in
+  // line with a picked point (a Near or a Cross on its level line too)
+  const ok = (q, kind) => q && (mode === "a" ? inLine(picks[0], q, u) : !ON_LINE.includes(kind) || picks.some((r) => inLine(r, q, u)))
     && !picks.some((r) => Math.abs(along(r) - along(q)) < 0.01); // no length to a picked point
-  if (ok(snap?.p)) return snap.p;
-  // on a circle whose centre is in line: that centre, whichever snap on the circle won the pointer
+  if (ok(snap?.p, snap?.kind)) return snap.p;
+  // on a circle whose centre would do: that centre, whichever snap on the circle won the pointer
   const c = hover && drawing && activeKinds().includes("cen") ? nearestCircle(drawing, hover, tol()) : null;
-  return c && ok(c.c) ? c.c : null;
+  return c && ok(c.c, "cen") ? c.c : null;
 }
 // Is the pointer on a point the chain has already (clicking it again does nothing)?
 const inChain = () => "hva".includes(mode) && picks.length >= 2 && !drag && snap && picks.some((r) => samePoint(r, snap.p));
@@ -1850,7 +1857,8 @@ function chainDims(at) {
     const c = dot(m, u), mine = [c - w / 2 - 0.5, c + w / 2 + 0.5];
     const row = last && last.row === 0 && mine[0] < last.span[1] ? 1 : 0;
     if (row) { // the second row goes away from the part: further out, or across the dimension line
-      const away = dot([at[0] - a[0], at[1] - a[1]], up) > 0, k = away ? 1.15 * h : -(1.32 * h + 1);
+      // (the part is on the side of the points' mean: they may be at different heights)
+      const away = dot(at, up) > pts.reduce((t, q) => t + dot(q, up), 0) / pts.length, k = away ? 1.15 * h : -(1.32 * h + 1);
       d.to = [up[0] * k, up[1] * k];
     }
     last = { span: mine, row };
