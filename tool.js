@@ -54,6 +54,7 @@ import { group, layer, multiply, pathFrom, polyline, project, text } from "./lib
 import { toLbrn2 } from "./lib/write.js";
 import { validate } from "./lib/validate.js";
 import { TB_DEFAULTS, checkTitleBlock, sheetShapes } from "./titleblock.js";
+import { SHX_SCALE } from "./shx.js";
 
 export const FILE_NAME = "dimensions.lbrn2";
 
@@ -924,7 +925,7 @@ const mirrored = (axes) => {
 // one by its file name ("ISO.shx"); the file names it without ".shx", with FontFlags="2". Their
 // capitals are the full font size tall, an outline font's about 0.72 of it, so the file's size is
 // scaled to make the text the size it's drawn here. read.js undoes both.
-export const SHX_SCALE = 0.72;
+export { SHX_SCALE };
 export const isShx = (font) => /\.shx$/i.test(String(font ?? "").trim());
 const shxText = (s) => s.type === "Group" ? { ...s, children: s.children.map(shxText) }
   : s.type === "Text" && isShx(s.font) ? { ...s, font: s.font.trim().replace(/\.shx$/i, ""), shx: true, size: s.size * SHX_SCALE }

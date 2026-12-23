@@ -12,6 +12,7 @@ import { samplePartFile } from "./sample-part.js";
 import { packStyle, unpackStyle, codeIn, describeStyle } from "./share.js";
 import { makePdf, printSheet } from "./print.js";
 import { icon } from "./icons.js";
+import { addShx, shxDrawable, shxShape, shxText } from "./shx.js";
 import { renderSteps, STEP_CSS, KEYS } from "./help.js";
 
 const $ = (id) => document.getElementById(id);
@@ -64,6 +65,8 @@ const showArrowPic = () => $("arrowPic").replaceChildren(icon("head-" + form.ele
 {
   const ctx = document.createElement("canvas").getContext("2d");
   if (ctx) setTextMeasure((font, size, str) => {
+    const shx = isShx(font) ? shxText(font, str, size * SHX_SCALE) : null; // a checked SHX font: its own strokes
+    if (shx) return shx.width;
     ctx.font = `100px "${font}", Arial, sans-serif`;
     const m = ctx.measureText(str);
     return Math.max(0, (m.actualBoundingBoxLeft ?? 0) + (m.actualBoundingBoxRight ?? 0)) / 100 * size;
@@ -715,6 +718,11 @@ function drawShape(s, m, parent, stroke0, width = 1, hit = false) {
       (g.kind === "bezier" ? `C${tc(s.vertices[g.from].c0).join(" ")} ${tc(s.vertices[g.to].c1).join(" ")} ${v[g.to].join(" ")}` : `L${v[g.to][0]} ${v[g.to][1]}`)).join("") + (closed ? "Z" : "");
     el("path", { d, fill: filled ? stroke : "none", stroke, "stroke-width": width, "vector-effect": "non-scaling-stroke" }, parent);
     if (hit) el("path", { d, fill: "none", stroke: "transparent", "stroke-width": 12, "vector-effect": "non-scaling-stroke", "pointer-events": "stroke" }, parent);
+  } else if (s.type === "Text" && shxShape(s)) {
+    // a checked SHX font: its strokes, as LightBurn draws them
+    const P = (p) => [t[0] * p[0] + t[2] * p[1] + t[4], t[1] * p[0] + t[3] * p[1] + t[5]];
+    const d = shxShape(s).strokes.map((st) => "M" + st.map((p) => P(p).join(" ")).join("L")).join("");
+    if (d) el("path", { d, fill: "none", stroke, "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke", "pointer-events": hit ? "bounding-box" : "none" }, parent);
   } else if (s.type === "Text") {
     // LightBurn puts the last line's baseline on the origin; earlier lines are above it
     const tm = mul(t, [1, 0, 0, -1, 0, 0]), lines = s.text.split(/\r?\n/);
@@ -1726,12 +1734,24 @@ function openFontMenu(filtered) {
     // a sample in the font itself; an SHX font can't be shown here
     const smp = Object.assign(document.createElement("span"), { className: "smp", textContent: isShx(f) ? "SHX" : "Ø12.5" });
     if (!isShx(f)) smp.style.fontFamily = `"${f}", Arial, sans-serif`;
+    else if (shxDrawable(f)) smp.replaceChildren(shxSample(f));
     d.append(nm, smp);
     return d;
   }) : [Object.assign(document.createElement("div"), { className: "none", textContent: "No font of that name in the list: it's used as typed." })]));
   fontActive = fontShown.findIndex((f) => f.toLowerCase() === fontIn.value.trim().toLowerCase());
   fontMenu.hidden = false; fontIn.setAttribute("aria-expanded", "true");
   markFont();
+}
+// A small picture of "12.5" in a checked SHX font, for the list.
+function shxSample(f) {
+  const T = shxText(f, "12.5", 10), xs = T.strokes.flat().map((p) => p[0]), w = Math.max(10, Math.max(...xs, 0) + 1);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `-0.5 -11 ${w} 14`); svg.setAttribute("height", "14"); svg.setAttribute("width", String(Math.round(w * 1.4)));
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  p.setAttribute("d", T.strokes.map((st) => "M" + st.map(([x, y]) => `${x} ${-y}`).join("L")).join(""));
+  p.setAttribute("fill", "none"); p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-width", "1"); p.setAttribute("stroke-linecap", "round");
+  svg.append(p);
+  return svg;
 }
 function closeFontMenu() { fontMenu.hidden = true; fontIn.setAttribute("aria-expanded", "false"); fontIn.removeAttribute("aria-activedescendant"); fontActive = -1; }
 function markFont() {
@@ -1770,8 +1790,9 @@ function showFontNote() {
   const lower = (l) => (l ?? []).some((x) => x.toLowerCase() === f.toLowerCase());
   let text = "";
   if (f.includes(",")) text = "A font name can't contain a comma.";
+  else if (isShx(f) && shxDrawable(f)) text = `An SHX (single-line) font, drawn here as LightBurn draws it from the SHX Font Path in its settings.`;
   else if (isShx(f)) text = lower(myShx)
-    ? `An SHX (single-line) font: LightBurn draws it from the SHX Font Path in its settings, where it was picked. It's shown in Arial here; LightBurn's letters are the same height, but may be wider.`
+    ? `An SHX (single-line) font: LightBurn draws it from the SHX Font Path in its settings. This one isn't among the fonts Dimit can draw exactly, so it's shown in Arial here; LightBurn's letters are the same height, but may be wider.`
     : `An SHX font: LightBurn needs ${f} in the SHX Font Path in its settings, or it uses its default font. It's shown in Arial here.`;
   else if (f && myFonts?.length && !lower(myFonts)) text = `${f} isn't one of this computer's fonts: LightBurn will use its default font.`;
   else if (f && !lower(COMMON_FONTS)) text = `Not every computer has ${f}: where it's missing, LightBurn uses its default font.`;
@@ -1802,15 +1823,35 @@ $("fontLoad").addEventListener("click", async () => {
   openFontMenu(false); fontIn.focus();
 });
 $("shxLoad").addEventListener("click", () => $("shxFiles").click());
-$("shxFiles").addEventListener("change", (e) => {
-  const names = [...new Set([...e.target.files].map((x) => x.name).filter((n) => isShx(n) && !n.includes(",")).map((n) => n.replace(/\.shx$/i, "") + ".shx"))]
-    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+// The files of the picked SHX fonts that can be drawn here (shx.js: checked against LightBurn) are
+// kept (base64, a few kB each) so the drawing shows them after a reload too.
+const SHX_DATA_KEY = "dimit-shx-data";
+const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+const fromB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+const redrawText = () => { for (const f of [renderDims, renderOverlay, renderPreview, renderSheet]) { try { f(); } catch { /* not shown yet */ } } };
+(async () => {
+  let kept = {};
+  try { kept = JSON.parse(localStorage.getItem(SHX_DATA_KEY) ?? "{}") ?? {}; } catch { /* none */ }
+  for (const [name, b64] of Object.entries(kept)) { try { await addShx(name, fromB64(b64)); } catch { /* damaged: skip */ } }
+  if (Object.keys(kept).length) { redrawText(); fillFonts(); }
+})();
+$("shxFiles").addEventListener("change", async (e) => {
+  const files = [...e.target.files].filter((x) => isShx(x.name) && !x.name.includes(","));
   e.target.value = "";
-  if (!names.length) return setStatus("No .shx files were picked. Pick the font files in the folder set as SHX Font Path in LightBurn's settings.", true);
-  myShx = names;
-  try { localStorage.setItem(SHX_KEY, JSON.stringify(names)); } catch { /* not kept */ }
-  fillFonts();
-  setStatus(`${names.length} SHX font${names.length > 1 ? "s" : ""} added to the Font list (marked SHX), kept for next time. LightBurn draws them only if they're in the SHX Font Path in its settings.`);
+  if (!files.length) return setStatus("No .shx files were picked. Pick the font files in the folder set as SHX Font Path in LightBurn's settings.", true);
+  const name = (x) => x.name.replace(/\.shx$/i, "") + ".shx", data = {};
+  let drawn = 0;
+  for (const x of files) {
+    try {
+      const bytes = new Uint8Array(await x.arrayBuffer());
+      if (await addShx(name(x), bytes)) { data[name(x)] = toB64(bytes); drawn++; }
+    } catch { /* not a font this page reads: listed, shown in Arial */ }
+  }
+  myShx = [...new Set(files.map(name))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  try { localStorage.setItem(SHX_KEY, JSON.stringify(myShx)); localStorage.setItem(SHX_DATA_KEY, JSON.stringify(data)); } catch { /* not kept */ }
+  fillFonts(); redrawText();
+  const n = myShx.length;
+  setStatus(`${n} SHX font${n > 1 ? "s" : ""} added to the Font list, kept for next time${drawn ? `; ${drawn === n ? "all" : drawn} drawn here as LightBurn draws ${drawn === 1 ? "it" : "them"}${drawn < n ? ", the others in Arial" : ""}` : ", shown here in Arial"}. LightBurn draws them only if they're in the SHX Font Path in its settings.`);
   openFontMenu(false); fontIn.focus();
 });
 form.elements.font.addEventListener("input", showFontNote);
