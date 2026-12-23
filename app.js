@@ -1489,6 +1489,8 @@ function prompt() {
   if (mode === "o") text += sizeSquare ? ` Square to the page, even for a turned part (tap ${KEYS.alt} to measure turned parts along their turn).` : ` Tap ${KEYS.alt} to measure square to the page, even a turned part.`;
   // a side picked with rounded ends: to its corners or flat, and what a tap of Alt does
   const sp = pickedSide();
+  if ("hva".includes(mode) && picks.length >= 2 && !(sp && picks.length === 2 && rounded(sp.side)))
+    text += baseline ? ` Baseline: each dimension from the first point, a row each (tap ${KEYS.alt} for a chain).` : ` Points in line make a chain (tap ${KEYS.alt} for baseline: each from the first point).`;
   if (sp && picks.length === 2 && rounded(sp.side)) text += sp.flat ? ` Flat only: between the side's tangent points (tap ${KEYS.alt} to measure to its corners).` : ` To the side's corners, past its rounding (tap ${KEYS.alt} for flat only).`;
   setStatus(`${NAMES[mode]}: ${text} ${backHint()}`.trimEnd());
 }
@@ -1503,7 +1505,9 @@ function altTapped() {
     dims = dims.map((x, j) => (j === drag.i ? e : x)); drag.moved = true; syncDims();
     renderDims(); renderOverlay();
   } else if ("hva".includes(mode)) {
-    toggleSideFlat();
+    const sp = pickedSide();
+    if (picks.length === 2 && sp && rounded(sp.side)) toggleSideFlat();
+    else { baseline = !baseline; prompt(); renderDims(); renderOverlay(); }
   } else if (mode === "o") {
     sizeSquare = !sizeSquare; prompt(); refreshSnap();
   } else if ("dr".includes(mode)) {
@@ -1556,7 +1560,7 @@ function click(p) {
       return setStatus(`${NAMES[mode]}: that point is in the chain already. Click the next point in line, or where the dimension line goes. ${backHint()}`);
     } else if (chainPoint()) {
       picks.push(chainPoint());
-      setStatus(`${NAMES[mode]}: ${picks.length} points in the chain. Click another point in line, or where the dimension line goes. ${backHint()}`);
+      prompt(); renderDims(); renderOverlay();
       return;
     } else {
       const add = chainDims(p);
@@ -1657,6 +1661,7 @@ const inChain = () => "hva".includes(mode) && picks.length >= 2 && !drag && snap
 // before it goes to a second row (away from the part), alternately, so neighbours don't overlap.
 function chainDims(at) {
   if (picks.length === 2) return [{ type: mode, p1: picks[0], p2: picks[1], at }];
+  if (baseline) return baselineDims(at);
   const u = chainDir(), n = [-u[1], u[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1];
   const pts = [...picks].sort((a, b) => dot(a, u) - dot(b, u));
   const f = form.elements, U = UNITS[units], h = (Number(f.textSize.value) || 0) * U, arrow = (Number(f.arrow.value) || 0) * U;
@@ -1696,6 +1701,27 @@ function chainDims(at) {
       d.to = [up[0] * k, up[1] * k];
     }
     last = { span: mine, row };
+    return d;
+  });
+}
+// Baseline (a tap of Alt while picking points in line): every dimension from the first point picked,
+// the nearest on the line clicked and each further one a row further out, away from the part.
+// Rows are 2 text heights + 2 mm apart (ISO 129 and ASME ask for 6-10 mm).
+let baseline = false;
+function baselineDims(at) {
+  const u = chainDir(), n = [-u[1], u[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+  const base = picks[0], along = (q) => dot([q[0] - base[0], q[1] - base[1]], u);
+  const others = picks.slice(1).sort((a, b) => Math.abs(along(a)) - Math.abs(along(b)));
+  const f = form.elements, U = UNITS[units], h = (Number(f.textSize.value) || 0) * U, arrow = (Number(f.arrow.value) || 0) * U;
+  const step = 2 * h + 2, off0 = dot([at[0] - base[0], at[1] - base[1]], n);
+  const mid = picks.reduce((s, q) => s + dot(q, n), 0) / picks.length; // the part is this side
+  const s = dot(at, n) >= mid ? 1 : -1;
+  return others.map((q, k) => {
+    const off = off0 + s * k * step, m = [(base[0] + q[0]) / 2, (base[1] + q[1]) / 2];
+    const line = [m[0] + n[0] * (off - dot([m[0] - base[0], m[1] - base[1]], n)), m[1] + n[1] * (off - dot([m[0] - base[0], m[1] - base[1]], n))];
+    const d = { type: mode, p1: base, p2: q, at: mode === "h" ? [m[0], line[1]] : mode === "v" ? [line[0], m[1]] : line };
+    const span = Math.abs(along(q));
+    if (span < 2.5 * arrow && span >= 1.2 * arrow) d.inside = true;
     return d;
   });
 }
