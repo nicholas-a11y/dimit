@@ -1385,6 +1385,29 @@ editor.addEventListener("click", (e) => {
   renderDims(); renderOverlay(); placeEditor();
 });
 const boxChk = $("editBoxChk");
+// The text size fields' own ▲▼ (and ↑/↓): 10% larger or smaller each time, to two significant
+// figures, from the style's size when the field is empty (a browser's spin button adds 1, too much)
+function spinSize(input, dir) {
+  const U = UNITS[units], v = Number(input.value) > 0 ? Number(input.value) : Number(form.elements.textSize.value) || 1;
+  let n = dir > 0 ? v * 1.1 : v / 1.1;
+  const q = 10 ** (Math.floor(Math.log10(n)) - 1);
+  n = Math.round(n / q) * q;
+  if (dir > 0 ? n <= v : n >= v) n = v + dir * q;
+  n = Math.min(100 / U, Math.max(0.5 / U, n));
+  input.value = String(+n.toFixed(6));
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+for (const input of document.querySelectorAll(".sizeIn")) {
+  const spin = document.createElement("span");
+  spin.className = "sizeSpin";
+  spin.innerHTML = '<button type="button" tabindex="-1" aria-label="10% larger" title="10% larger (↑)">▲</button><button type="button" tabindex="-1" aria-label="10% smaller" title="10% smaller (↓)">▼</button>';
+  input.after(spin);
+  spin.addEventListener("mousedown", (e) => e.preventDefault()); // the field keeps the focus
+  spin.children[0].addEventListener("click", () => spinSize(input, 1));
+  spin.children[1].addEventListener("click", () => spinSize(input, -1));
+  input.addEventListener("keydown", (e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); spinSize(input, e.key === "ArrowUp" ? 1 : -1); } });
+}
 editSize.addEventListener("input", () => {
   if (!editing) return;
   if (editing.leader) withSize(editing.leader, editSize);
