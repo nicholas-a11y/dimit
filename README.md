@@ -83,7 +83,7 @@ The built-in styles are **ISO (decimal point)** (ISO 129 as AS 1100 and BS 8888 
 
 **Share…** gives a link to the style in the fields (name it first): anyone who opens it sees the style on the example part and can **Add to My styles** or **Just try it**. The link holds the style's settings only, nothing from your drawing; a link to a style you already have says so. Inside LightBurn or MillMage, a link you click opens your usual browser, which keeps its own styles: copy the link and use **Add from a link…** in the panel instead. A link made by a newer Dimit adds what this one knows and says what it left out. Posted in a forum (Discourse) or a chat app, the link shows a card: the style's name, what it is, and a small picture of the example part in the style.
 
-Before you open a project, the Style panel opens the example part, with one of each kind of dimension in the style you're editing; it changes as you change the style (as Rhino shows an annotation style). Add, drag and edit dimensions on it to try the style: nothing is kept. Closing the panel goes back to the empty page, opening a project replaces it, and Send doesn't send it.
+Before you open a project, the Style panel opens an example part dimensioned the way drawings in the style usually are: a bracket plate for mm and inch styles (ISO and ASME measure every feature from the left and bottom edges, with callouts such as `2× Ø6.6` or `2X Ø6.6` and the chamfer as `12 × 45°`; tick styles use continuous strings with the overall size outside), the plate as a board in fractions or feet and inches, a smaller plate for small text, and a gable wall with a door and a window, in scale feet, for model scales. Picking another style shows that style's example until you change something on it; field changes show on it as you make them (as Rhino shows an annotation style). Add, drag and edit dimensions on it to try the style: nothing is kept. Closing the panel goes back to the empty page, opening a project replaces it, and Send doesn't send it.
 
 **Layer**, **Arrows** and **Text** are on the style row, not in the style: they go with the project.
 
@@ -158,6 +158,7 @@ The browser remembers your style, your own styles, snap settings and title block
 | `styles.js` | The named styles: the built-in ones, the user's own (kept in the browser), and matching the fields to a style. |
 | `titleblock.js` | The drawing sheet: page sizes, title block templates and fields, the scale, and the layout used by the page and the file. |
 | `sample-part.js` | The demo part, loaded from the link in Help. |
+| `examples.js` | The example part each style is shown on (Style panel, Add style dialog, style link pictures), dimensioned as drawings in that style usually are. |
 | `lib/` | The library that writes and checks `.lbrn2` files. |
 | `worker/index.js`, `worker/card.js` | The only server code: for a style link (`/s/<code>`), a small page with the card's title, description and picture for forums and chat apps, which then opens Dimit with the style offered; and the picture itself (`/s/<code>.png`), the example part drawn in the style by the page's own code. Nothing is stored: the style is in the link. |
 | `worker/resvg/` | [resvg-wasm](https://github.com/yisibl/resvg-js) 2.6.2, which turns the card's SVG into a PNG (MPL-2.0, `LICENSE-MPL-2.0.txt`). |

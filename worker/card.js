@@ -7,7 +7,7 @@ import { DEFAULTS, UNITS, makeProject, boxOfShapes, union } from "../tool.js";
 import { paperColour } from "../print.js";
 import { LENGTHS, AUTO_LENGTHS } from "../styles.js";
 import { readDrawing } from "../read.js";
-import { samplePartFile } from "../sample-part.js";
+import { exampleFor } from "../examples.js";
 import { TB_DEFAULTS } from "../titleblock.js";
 
 export const W = 600, H = 450;
@@ -17,8 +17,7 @@ const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0
 const f = (v) => +v.toFixed(3);
 const segD = (segs) => segs.map((g) => `M${f(g.a[0])} ${f(g.a[1])}` + (g.c0 ? `C${f(g.c0[0])} ${f(g.c0[1])} ${f(g.c1[0])} ${f(g.c1[1])} ${f(g.b[0])} ${f(g.b[1])}` : `L${f(g.b[0])} ${f(g.b[1])}`)).join("");
 
-let part = null;
-const exampleDims = () => JSON.stringify(JSON.parse(DEFAULTS.dims).map((d) => (d.type === "l" ? { ...d, txt: "Sand the edges" } : d)));
+const parts = new Map(); // .lbrn2 text -> the drawing read from it
 
 // A dimension's shapes as SVG (mm, y up), each part in its layer's colour; sw: line width in mm.
 function shapesSvg(shapes, sw) {
@@ -46,8 +45,10 @@ function shapesSvg(shapes, sw) {
 
 /** The card's SVG for a style (lengths in mm, as styles.js keeps them). */
 export function cardSvg(style) {
-  part ??= readDrawing(samplePartFile());
-  const U = UNITS[style.units] ?? 1, o = { ...DEFAULTS, ...style, dims: exampleDims(), tb: JSON.stringify(TB_DEFAULTS) };
+  const ex = exampleFor(style);
+  if (!parts.has(ex.file)) parts.set(ex.file, readDrawing(ex.file));
+  const part = parts.get(ex.file);
+  const U = UNITS[style.units] ?? 1, o = { ...DEFAULTS, ...style, dims: JSON.stringify(ex.dims), tb: JSON.stringify(TB_DEFAULTS) };
   for (const k of [...LENGTHS, ...AUTO_LENGTHS]) if (typeof style[k] === "number") o[k] = style[k] / U;
   let shapes = [];
   try { shapes = makeProject(o).shapes; } catch { /* a style that can't draw: the part alone */ }

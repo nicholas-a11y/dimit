@@ -9,6 +9,7 @@ import { lightBurnSvgToProject, isLightBurnSvg } from "./svg.js";
 import { FIELDS, PAGES, TEMPLATES, TB_DEFAULTS, scaleLabel } from "./titleblock.js";
 import { BUILT_IN, STYLE_KEYS, LENGTHS, AUTO_LENGTHS, autoLength, loadMine, saveMine, clean, sameStyle, allStyles, findStyle, newId } from "./styles.js";
 import { samplePartFile } from "./sample-part.js";
+import { exampleFor } from "./examples.js";
 import { packStyle, unpackStyle, codeIn, describeStyle } from "./share.js";
 import { makePdf, printSheet } from "./print.js";
 import { icon } from "./icons.js";
@@ -228,6 +229,8 @@ function activeStyle() {
 }
 function applyStyle(st) {
   adoptStyle(st);
+  // an untouched example takes the new style's own example (part and dimensions)
+  if (trial && !history.length) { openExample(true); showStyle(); return; }
   renderDims(); renderOverlay(); showStyle();
 }
 const styleSel = $("styleSel");
@@ -403,7 +406,7 @@ async function offerStyle(code) {
   $("addStyleOk").textContent = same ? `Use “${same.name}”` : "Add to My styles";
   $("addStyleTry").hidden = !!same;
   $("addStyleDlg").showModal();
-  drawExample($("addStylePreview"), optionsFor(got.style));
+  drawExample($("addStylePreview"), got.style);
 }
 const uniqueName = (name) => {
   if (!allStyles(myStyles).some((s) => s.name === name)) return name;
@@ -991,15 +994,15 @@ function pending() {
   return null;
 }
 
-// The example part with one of each kind of dimension: what the Style panel shows on an empty page
-// (openExample(true)), and the picture in the Add style dialog.
-let previewPart = null;
-const PREVIEW_DIMS = JSON.stringify(JSON.parse(DEFAULTS.dims).map((d) => (d.type === "l" ? { ...d, txt: "Sand the edges" } : d)));
-// The example part dimensioned with the options opts (as the form has them), into an SVG.
-function drawExample(pv, opts) {
-  previewPart ??= readDrawing(samplePartFile());
+// The example part for a style (examples.js), dimensioned as drawings in that style usually are:
+// the picture in the Add style dialog; the Style panel opens it on an empty page (openExample(true)).
+const exampleParts = new Map(); // .lbrn2 text -> the drawing read from it
+const examplePart = (file) => { if (!exampleParts.has(file)) exampleParts.set(file, readDrawing(file)); return exampleParts.get(file); };
+// The example for the style st (lengths in mm), into an SVG.
+function drawExample(pv, st) {
+  const ex = exampleFor(st), previewPart = examplePart(ex.file);
   let p;
-  try { p = makeProject({ ...opts, dims: PREVIEW_DIMS, tb: JSON.stringify(TB_DEFAULTS) }); } catch { return; }
+  try { p = makeProject({ ...optionsFor(st), dims: JSON.stringify(ex.dims), tb: JSON.stringify(TB_DEFAULTS) }); } catch { return; }
   pv.replaceChildren();
   const g = el("g", { transform: "scale(1,-1)" }, pv);
   for (const it of previewPart.items) el("path", { d: segPath(it.segs), fill: "none", stroke: colour(0), "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, g);
@@ -2770,9 +2773,10 @@ function openExample(asTrial = false) {
   if (editing) closeEditor(false);
   trial = asTrial; showTrial();
   loaded = null; pageDims = new Map(); fileDims = { keys: new Set(), style: "" };
-  dims = JSON.parse(asTrial ? PREVIEW_DIMS : DEFAULTS.dims); history = []; future = [];
+  const ex = asTrial ? exampleFor(currentStyle()) : null;
+  dims = asTrial ? ex.dims : JSON.parse(DEFAULTS.dims); history = []; future = [];
   picks = []; sel = -1; hot = -1; drag = null;
-  drawing = readDrawing(samplePartFile());
+  drawing = readDrawing(asTrial ? ex.file : samplePartFile());
   form.elements.mirror.value = drawing.mirror;
   document.title = asTrial ? "Example: Dimit" : "Demo: Dimit";
   $("empty").hidden = true;

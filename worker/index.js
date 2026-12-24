@@ -16,7 +16,7 @@ const ABOUT = "Open it to add the style to Dimit, the free dimensioning tool for
 
 // Bump when the picture's drawing changes: it is in the picture's address and its cache key, so
 // forums and the cache fetch the new one.
-const CARD = 2;
+const CARD = 3;
 let ready = null;
 const fontBytes = new Uint8Array(font);
 
