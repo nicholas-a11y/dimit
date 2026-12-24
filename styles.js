@@ -23,13 +23,13 @@ export const BUILT_IN = [
   // ISO 129 with a decimal point, as AS 1100 (Australia, New Zealand) and BS 8888 (UK) write it:
   // 3.5 mm text along the line, above it, the line not broken; extension lines from 2 mm off the
   // part to 2 mm past the line; first line about 3 text heights out; no trailing zeros (80, 28.28,
-  // 0.5). The page starts in it.
+  // 0.5).
   { id: "iso-point", name: "ISO (decimal point)", note: "mm, 12.5; also AS 1100, BS 8888", style: { ...BASE, zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, textGap: 1, arrowStyle: "arrow30", arrow: 3, gap: 2, extend: 2, offset: 10, centreSize: 1.5 } },
   // ISO 129-1 / ISO 3098: the same with a decimal comma (12 / 12,5); extension lines about 8 line
   // widths past the dimension line (2 mm); 30° filled arrowheads
   { id: "iso", name: "ISO (decimal comma)", note: "mm, 12,5", style: { ...BASE, sep: ",", zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3.5, textGap: 1, arrowStyle: "arrow30", arrow: 3, gap: 2, extend: 2, offset: 10, centreSize: 1.5 } },
   // ASME Y14.5 / Y14.2: 3 mm text, level and in a break in the line; arrows 3:1; 1.5 mm gap,
-  // 3 mm overshoot, first line 10 mm out; mm without trailing zeros (12 / 12.5)
+  // 3 mm overshoot, first line 10 mm out; mm without trailing zeros (12 / 12.5). The page starts in it.
   { id: "asme", name: "ASME (mm)", note: "level text in the line, 12.5", style: { ...BASE, zeros: "trail", decimals: 2, angleDecimals: 1, textSize: 3, textTurn: "h", textPos: "inline", gap: 1.5, extend: 3, offset: 10, centreSize: 1.5 } },
   // ASME Y14.5 inch drawings: level text in a break in the line, no zero before the point (.500);
   // 1/8" text and arrows, 1/16" gap, 1/8" overshoot, first line 3/8" out

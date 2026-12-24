@@ -2811,10 +2811,10 @@ $("demoLink").addEventListener("click", (e) => {
   const code = /^#s=/.test(location.hash) ? codeIn(location.hash) : null;
   if (code) { window.history.replaceState(null, "", location.pathname + location.search); offerStyle(code); }
 }
-// A first visit (no style kept yet) starts in the first built-in style, or in Inches when LightBurn's
+// A first visit (no style kept yet) starts in ASME (mm), or in ASME (inches) when LightBurn's
 // web tool entry asks for inches.
 if (!Object.keys(saved).length && !picked) {
-  const first = form.elements.units.value === "in" ? BUILT_IN.find((b) => b.id === "inch") : BUILT_IN[0];
+  const first = form.elements.units.value === "in" ? BUILT_IN.find((b) => b.id === "inch") : BUILT_IN.find((b) => b.id === "asme");
   setPicked(first.id); adoptStyle(first.style); showStyle();
 }
 // help.html's link comes here as #demo
