@@ -25,6 +25,7 @@
 
 import { parseXml, child, childrenOf } from "./lib/xml.js";
 import { SHX_SCALE } from "./tool.js";
+import { sansRead } from "./sans.js";
 
 const IDENTITY = [1, 0, 0, 1, 0, 0];
 const mul = (m, n) => [ // m after n
@@ -421,6 +422,34 @@ export function readDrawing(text, page) {
   // Top-level groups with a Power Scale, member by member, for recognise.js: paths as segments,
   // text as its string, size, font, alignment and placement (all in project coordinates).
   const tagged = [];
+  // A path's strokes in its own coordinates (runs of segments end to end), for reading letters.
+  function localStrokes(node) {
+    const vid = node.attrs.VertID, pid = node.attrs.PrimID, vl = child(node, "VertList"), pl = child(node, "PrimList");
+    const verts = vl ? parseVertList(vl.text) : vid !== undefined ? lists.get("v" + vid) : undefined;
+    if (vl && vid !== undefined) lists.set("v" + vid, verts);
+    const prims = pl ? pl.text : pid !== undefined ? lists.get("p" + pid) : undefined;
+    if (pl && pid !== undefined) lists.set("p" + pid, prims);
+    if (!verts) return null;
+    const out = [];
+    let cur = null, end = -1;
+    for (const g of parsePrimList(prims ?? "", verts.length)) {
+      if (g.kind !== "L" || !verts[g.from] || !verts[g.to]) return null;
+      if (!cur || g.from !== end) { cur = [[verts[g.from].x, verts[g.from].y]]; out.push(cur); }
+      cur.push([verts[g.to].x, verts[g.to].y]); end = g.to;
+    }
+    return out;
+  }
+  // A group of Dimit Sans letters (tool.js writes each text so), read back as that text.
+  function sansMember(c, t) {
+    const kids = child(c, "Children"), paths = kids ? childrenOf(kids, "Shape") : [];
+    if (!paths.length || paths.some((p) => p.attrs.Type !== "Path")) return null;
+    // (in a mirrored project each letter's XForm carries the mirror: S undoes it)
+    const letters = paths.map((p) => ({ strokes: localStrokes(p), m: mul(S, xformOf(p)) }));
+    if (letters.some((l) => !l.strokes)) return null;
+    const r = sansRead(letters), layers = new Set(paths.map(layerOf));
+    if (!r || layers.size !== 1) return null;
+    return { type: "Text", layer: [...layers][0], str: r.str, size: r.size, font: r.font, ah: { left: 0, center: 1, right: 2 }[r.align], av: 2, m: mul(mul(t, xformOf(c)), S) };
+  }
   function members(node, m) {
     const t = mul(m, xformOf(node)), kids = child(node, "Children");
     return (kids ? childrenOf(kids, "Shape") : []).flatMap((c) => {
@@ -429,6 +458,7 @@ export function readDrawing(text, page) {
         return [{ type: "Text", layer, str: c.attrs.Str ?? "", ...fontOf(c.attrs),
           ah: Number(c.attrs.Ah ?? 0), av: Number(c.attrs.Av ?? 0), m: mul(mul(t, xformOf(c)), S) }];
       }
+      if (c.attrs.Type === "Group") { const txt = sansMember(c, t); if (txt) return [txt]; }
       if (c.attrs.Type !== "Path") return [{ type: c.attrs.Type }]; // not something this tool writes
       const g = { segs: [], snaps: [], circles: [], arcs: [], texts: [] };
       walk(c, t, g);

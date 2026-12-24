@@ -55,6 +55,7 @@ import { toLbrn2 } from "./lib/write.js";
 import { validate } from "./lib/validate.js";
 import { TB_DEFAULTS, checkTitleBlock, sheetShapes } from "./titleblock.js";
 import { SHX_SCALE } from "./shx.js";
+import { isSans, sansGroup, sansText, sansFace, sansFilledReady } from "./sans.js";
 
 export const FILE_NAME = "dimensions.lbrn2";
 
@@ -245,6 +246,7 @@ function check(o) {
   const font = String(o.font ?? "").trim();
   if (!font) throw new Error("font can't be empty");
   if (font.includes(",")) throw new Error("A font name can't contain a comma");
+  if (sansFace(font)?.filled && !sansFilledReady()) throw new Error("Dimit Sans Filled is still loading: try again in a moment");
   if (isShx(font) && !font.replace(/\.shx$/i, "").trim()) throw new Error("An SHX font needs its file name, e.g. ISO.shx");
   const tb = checkTitleBlock(o.tb ?? TB_DEFAULTS);
   tb.values = { ...tb.values, units }; // the title block always names the units the numbers are in
@@ -406,7 +408,9 @@ function sideText(o, at, side, str) {
     shape: text({ layer: TL(o), x: shoulder[0] + side * 0.5, y, text: str, size: h, font: o.font, alignH: side > 0 ? "left" : "right", alignV: "baseline" }),
   };
 }
-const textWidth = (o, str) => CHAR_W * o.textSize * Math.max(...linesOf(str).map((l) => l.length));
+// (Dimit Sans is measured: its letters are known here)
+const textWidth = (o, str) => isSans(o.font) ? Math.max(...linesOf(str).map((l) => sansText(l, o.textSize, "left", o.font).width))
+  : CHAR_W * o.textSize * Math.max(...linesOf(str).map((l) => l.length));
 
 // A dimension's text turned to read along `dir` (kept readable). Inline: centred on p. Otherwise
 // pushed off p towards `away` until its whole box is `clear` mm from p (so horizontal or
@@ -441,7 +445,7 @@ function brokenLine(o, a, b, w, s0, s1) {
 // The inked width of one line of text, in mm, for a note's box. LightBurn aligns text by its ink,
 // so the box follows the ink. The page measures it in a canvas (setTextMeasure); without one it's
 // estimated. Reading a box back takes the width from the file (withTextWidth).
-const estimateInk = (font, size, str) => CHAR_W * size * str.length;
+const estimateInk = (font, size, str) => isSans(font) ? sansText(str, size, "left", font).width : CHAR_W * size * str.length;
 let inkWidth = estimateInk;
 export function setTextMeasure(fn) { inkWidth = fn ?? estimateInk; }
 export function withTextWidth(w, fn) {
@@ -913,6 +917,9 @@ export function makeProject(options = {}, { inProject = false } = {}) {
   const { dimShapes, sheet } = build_(o);
   p.shapes.push(...dimShapes);
   if (sheet && o.tb.send) p.shapes.push({ ...group(sheet.shapes), powerScale: 99 + SHEET_TAG / 10000 });
+  // Dimit Sans as letter paths in the file (the page draws them as text: sans.js sansShape); before
+  // mirroring, so a mirrored project's letters are mirrored back and show upright, as text does
+  if (inProject) p.shapes = p.shapes.map(sansText_);
   if (inProject && o.mirror) p.shapes = p.shapes.map(mirrored(o.mirror));
   if (isShx(o.font)) p.shapes = p.shapes.map(shxText);
   return p;
@@ -942,6 +949,10 @@ export const isShx = (font) => /\.shx$/i.test(String(font ?? "").trim());
 const shxText = (s) => s.type === "Group" ? { ...s, children: s.children.map(shxText) }
   : s.type === "Text" && isShx(s.font) ? { ...s, font: s.font.trim().replace(/\.shx$/i, ""), shx: true, size: s.size * SHX_SCALE }
   : s;
+
+// Dimit Sans (sans.js) is written as paths: each text a group of letter paths, placed as the text.
+const sansText_ = (s) => s.type === "Group" ? { ...s, children: s.children.map(sansText_) }
+  : s.type === "Text" && isSans(s.font) ? sansGroup(s) : s;
 
 /** The file to hand over. Throws if there's nothing to send or it fails the static check. */
 export function makeFile(options = {}) {

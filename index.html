@@ -159,6 +159,8 @@
   .srow .withUnit { display: flex; align-items: center; gap: 6px; }
   .srow .u { font-size: 12px; color: #7b8794; }
   .srow[hidden], #scaleOther[hidden] { display: none; }
+  .sansFace { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+  .sansFace label { display: flex; align-items: center; gap: 4px; }
   #scaleOther input { width: 80px; }
   #tbSet { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   #tbSet[disabled] { opacity: .45; }
@@ -367,6 +369,7 @@
     <div class="setHead">Text</div>
     <div class="srow" title="The font LightBurn writes the text in. A computer without it shows LightBurn's default font instead"><label for="font">Font</label><span class="fontPick"><span class="fontBox"><input form="options" id="font" name="font" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="fontMenu" aria-autocomplete="list"><button type="button" id="fontOpen" class="fontOpen" tabindex="-1" aria-label="Show the fonts">▾</button></span><button type="button" id="fontLoad" class="plainBtn" title="Ask for this computer's installed fonts and offer them in the Font field">List my fonts…</button><div id="fontMenu" class="fontMenu" role="listbox" aria-label="Fonts" hidden></div></span></div>
     <div class="srow" title="SHX (single-line) fonts, as in AutoCAD: LightBurn takes them from the SHX Font Path in its settings. Pick the .shx files in that folder (Ctrl+A picks them all) to add them to the Font list; picking again replaces the list. txt.shx and monotxt.shx are recommended: in most other SHX fonts LightBurn draws °, ± and Ø wrongly or not at all"><span></span><span class="fontPick"><button type="button" id="shxLoad" class="plainBtn">Add SHX fonts…</button><input type="file" id="shxFiles" accept=".shx,.SHX" multiple hidden></span></div>
+    <div class="srow" id="sansRow" hidden title="Dimit Sans faces. As lines, Semi-bold and Bold draw each stroke as two or three parallel lines, so the text still cuts as lines; Filled makes closed outlines 0.6, 1.2 or 1.6 units wide to fill. Narrow is 72% of the width; Italic leans 12°"><span>Face</span><span class="sansFace"><label title="Closed outlines to fill (on a Fill layer) instead of lines to cut"><input type="checkbox" id="sansFilled"> Filled</label><select id="sansWeight" aria-label="Weight"><option value="regular">Regular</option><option value="semibold">Semi-bold</option><option value="bold">Bold</option></select><label><input type="checkbox" id="sansNarrow"> Narrow</label><label><input type="checkbox" id="sansItalic"> Italic</label></span></div>
     <p id="fontNote" class="hint fontNote" hidden></p>
     <label class="srow">Size<span class="withUnit"><input form="options" id="textSize" name="textSize" type="number" min="0" step="any"><span class="u"></span></span></label>
     <label class="srow" title="Space between the text and the dimension line. Empty: 0.3 × the text size + 0.5 mm">Text gap<span class="withUnit"><input form="options" id="textGap" name="textGap" type="number" min="0" step="any" placeholder="auto"><span class="u"></span></span></label>

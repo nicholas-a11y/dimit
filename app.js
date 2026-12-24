@@ -13,6 +13,10 @@ import { packStyle, unpackStyle, codeIn, describeStyle } from "./share.js";
 import { makePdf, printSheet } from "./print.js";
 import { icon } from "./icons.js";
 import { addShx, shxDrawable, shxShape, shxText, shxRecommended } from "./shx.js";
+import { SANS, isSans, sansShape, sansText, sansFace, sansName, sansUseFilled, sansFilledReady } from "./sans.js";
+// Dimit Sans's filled outlines are a file of their own, loaded the first time they're needed
+let filledLoad = null;
+const ensureFilled = () => filledLoad ??= import("./sans-filled.js").then((m) => { sansUseFilled(m.FILLED); redrawText(); }, () => { filledLoad = null; });
 import { renderSteps, STEP_CSS, KEYS } from "./help.js";
 
 const $ = (id) => document.getElementById(id);
@@ -67,6 +71,7 @@ const showArrowPic = () => $("arrowPic").replaceChildren(icon("head-" + form.ele
 {
   const ctx = document.createElement("canvas").getContext("2d");
   if (ctx) setTextMeasure((font, size, str) => {
+    if (isSans(font)) return sansText(str, size, "left", font).width; // Dimit's own font: its letters are known
     const shx = isShx(font) ? shxText(font, str, size * SHX_SCALE) : null; // a checked SHX font: its own strokes
     if (shx) return shx.width;
     ctx.font = `100px "${font}", Arial, sans-serif`;
@@ -729,11 +734,13 @@ function drawShape(s, m, parent, stroke0, width = 1, hit = false) {
       (g.kind === "bezier" ? `C${tc(s.vertices[g.from].c0).join(" ")} ${tc(s.vertices[g.to].c1).join(" ")} ${v[g.to].join(" ")}` : `L${v[g.to][0]} ${v[g.to][1]}`)).join("") + (closed ? "Z" : "");
     el("path", { d, fill: filled ? stroke : "none", stroke, "stroke-width": width, "vector-effect": "non-scaling-stroke" }, parent);
     if (hit) el("path", { d, fill: "none", stroke: "transparent", "stroke-width": 12, "vector-effect": "non-scaling-stroke", "pointer-events": "stroke" }, parent);
-  } else if (s.type === "Text" && shxShape(s)) {
-    // a checked SHX font: its strokes, as LightBurn draws them
+  } else if (s.type === "Text" && (sansShape(s) || shxShape(s))) {
+    // Dimit Sans, or a checked SHX font: its strokes, as LightBurn draws them
     const P = (p) => [t[0] * p[0] + t[2] * p[1] + t[4], t[1] * p[0] + t[3] * p[1] + t[5]];
-    const d = shxShape(s).strokes.map((st) => "M" + st.map((p) => P(p).join(" ")).join("L")).join("");
-    if (d) el("path", { d, fill: "none", stroke, "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke", "pointer-events": hit ? "bounding-box" : "none" }, parent);
+    const T = sansShape(s) ?? shxShape(s), d = T.strokes.map((st) => "M" + st.map((p) => P(p).join(" ")).join("L") + (T.filled ? "Z" : "")).join("");
+    // a filled face: its outlines filled (holes by even-odd), no line round them
+    if (d && T.filled) el("path", { d, fill: stroke, "fill-rule": "evenodd", stroke: "none", "pointer-events": hit ? "bounding-box" : "none" }, parent);
+    else if (d) el("path", { d, fill: "none", stroke, "stroke-width": width, "stroke-linecap": "round", "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke", "pointer-events": hit ? "bounding-box" : "none" }, parent);
   } else if (s.type === "Text") {
     // LightBurn puts the last line's baseline on the origin; earlier lines are above it
     const tm = mul(t, [1, 0, 0, -1, 0, 0]), lines = s.text.split(/\r?\n/);
@@ -1880,7 +1887,8 @@ let fontShown = [], fontActive = -1, fontPicking = false;
 // SHX fonts (Add SHX fonts…): the .shx files picked, named "ISO.shx"; only their names are read.
 const SHX_KEY = "dimit-shx";
 let myShx = (() => { try { const l = JSON.parse(localStorage.getItem(SHX_KEY) ?? "[]"); return Array.isArray(l) ? l.filter((x) => typeof x === "string") : []; } catch { return []; } })();
-const fontsAll = () => [...(myFonts?.length ? myFonts : COMMON_FONTS), ...myShx].filter((f) => !f.includes(",")).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+// Dimit Sans (Dimit's own) first, then the computer's fonts and the SHX fonts
+const fontsAll = () => [SANS, ...[...(myFonts?.length ? myFonts : COMMON_FONTS), ...myShx].filter((f) => !f.includes(",") && !isSans(f)).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))];
 function openFontMenu(filtered) {
   const q = filtered ? fontIn.value.trim().toLowerCase() : "", all = fontsAll();
   const hit = q ? all.filter((f) => f.toLowerCase().includes(q)) : all;
@@ -1893,7 +1901,8 @@ function openFontMenu(filtered) {
     if (rec) d.title = "Recommended: LightBurn draws °, ± and Ø correctly in this SHX font";
     // a sample in the font itself; an SHX font can't be shown here
     const smp = Object.assign(document.createElement("span"), { className: "smp", textContent: isShx(f) ? "SHX" : "Ø12.5" });
-    if (!isShx(f)) smp.style.fontFamily = `"${f}", Arial, sans-serif`;
+    if (isSans(f)) smp.replaceChildren(shxSample(f));
+    else if (!isShx(f)) smp.style.fontFamily = `"${f}", Arial, sans-serif`;
     else if (shxDrawable(f)) smp.replaceChildren(shxSample(f));
     d.append(...(rec ? [nm, rec, smp] : [nm, smp]));
     return d;
@@ -1902,9 +1911,9 @@ function openFontMenu(filtered) {
   fontMenu.hidden = false; fontIn.setAttribute("aria-expanded", "true");
   markFont();
 }
-// A small picture of "12.5" in a checked SHX font, for the list.
+// A small picture of "12.5" in Dimit Sans or a checked SHX font, for the list.
 function shxSample(f) {
-  const T = shxText(f, "12.5", 10), xs = T.strokes.flat().map((p) => p[0]), w = Math.max(10, Math.max(...xs, 0) + 1);
+  const T = isSans(f) ? sansText("Ø12.5", 10 / 0.72) : shxText(f, "12.5", 10), xs = T.strokes.flat().map((p) => p[0]), w = Math.max(10, Math.max(...xs, 0) + 1);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", `-0.5 -11 ${w} 14`); svg.setAttribute("height", "14"); svg.setAttribute("width", String(Math.round(w * 1.4)));
   const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -1956,11 +1965,29 @@ function fillFonts() {
   if (!fontMenu.hidden) openFontMenu(false);
   showFontNote();
 }
+// Dimit Sans's face (weight, Narrow, Italic) is part of its font name: "Dimit Sans Bold Italic".
+function showSansRow() {
+  const f = sansFace(form.elements.font.value);
+  $("sansRow").hidden = !f;
+  if (!f) return;
+  if (f.filled) ensureFilled();
+  $("sansFilled").checked = f.filled; $("sansWeight").value = f.weight; $("sansNarrow").checked = f.narrow; $("sansItalic").checked = f.italic;
+}
+for (const id of ["sansFilled", "sansWeight", "sansNarrow", "sansItalic"]) $(id).addEventListener("change", () => {
+  closeFontMenu(); // (a font tried from the list would show instead)
+  fontIn.value = sansName({ filled: $("sansFilled").checked, weight: $("sansWeight").value, narrow: $("sansNarrow").checked, italic: $("sansItalic").checked });
+  fontPicking = true;
+  for (const t of ["input", "change"]) fontIn.dispatchEvent(new Event(t, { bubbles: true }));
+  fontPicking = false;
+});
 function showFontNote() {
+  showSansRow();
   const f = form.elements.font.value.trim(), note = $("fontNote");
   const lower = (l) => (l ?? []).some((x) => x.toLowerCase() === f.toLowerCase());
   let text = "";
   if (f.includes(",")) text = "A font name can't contain a comma.";
+  else if (sansFace(f)?.filled) text = "Dimit Sans Filled: the letters are closed outlines. Put the text on a Fill layer (Text, under the dimensions' layer in the style) to engrave them filled; on a tool layer they only show.";
+  else if (isSans(f)) text = "Dimit's own single-line font: the text is written as paths, so it looks the same in LightBurn, MillMage and the PDF with no font to install. LightBurn can't edit it as text: edit it here.";
   else if (isShx(f) && shxDrawable(f)) text = `An SHX (single-line) font, drawn here as LightBurn draws it from the SHX Font Path in its settings.`;
   else if (isShx(f) && shxRecommended(f) && lower(myShx)) text = `An SHX (single-line) font: LightBurn draws it from the SHX Font Path in its settings. This version of the file isn't one Dimit can draw exactly, so it's shown in Arial here.`;
   else if (isShx(f)) text = lower(myShx)
@@ -2469,6 +2496,8 @@ const pageNote = (d) => d.pages.length < 2 ? "" :
   ` Page "${d.pages[d.page].name}": in ${appName()}, show this page before you send.`;
 
 function load(text, name, page, svg = null) {
+  // dimensions in Dimit Sans Filled are read with its outlines: load them first
+  if (!sansFilledReady() && text.includes('PowerScale="99.')) { ensureFilled().then(() => load(text, name, page, svg)); return; }
   let d;
   try { d = readDrawing(text, page); } catch (err) { setStatus(`${name}: ${err.message}`, true); return; }
   const other = page === undefined && !d.items.length && d.pages.find((p) => p.shapes);

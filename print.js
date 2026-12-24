@@ -5,6 +5,7 @@
 import { PdfPage } from "./pdf.js";
 import { LAYER_COLOURS, boxOfShapes, dimensionShapes, union } from "./tool.js";
 import { shxShape } from "./shx.js";
+import { sansShape } from "./sans.js";
 import { FIELDS, PAGES, layoutSheet, sheetShapes } from "./titleblock.js";
 
 const LINE = { part: 0.35, text: 0.18, dims: 0.18, sheet: 0.25, frame: 0.5 };
@@ -66,9 +67,10 @@ export function makePdf(options, drawing, logo = null, { colour = false } = {}) 
       const closed = s.segments.length > 2 && s.segments.at(-1).to === s.segments[0].from;
       // arrowheads and dots are filled; a note's box (four straight sides) is an outline
       pg.path(segs, { fill: closed && !(s.segments.length === 4 && s.segments.every((g) => g.kind !== "bezier")) });
-    } else if (s.type === "Text" && shxShape(s)) {
-      // a checked SHX font: its strokes, as LightBurn draws them
-      pg.path(shxShape(s).strokes.flatMap((st) => st.slice(1).map((p, i) => ({ a: at(t, ...st[i]), b: at(t, ...p) }))));
+    } else if (s.type === "Text" && (sansShape(s) || shxShape(s))) {
+      // Dimit Sans, or a checked SHX font: its strokes, as LightBurn draws them
+      const T = sansShape(s) ?? shxShape(s);
+      pg.path(T.strokes.flatMap((st) => st.slice(1).map((p, i) => ({ a: at(t, ...st[i]), b: at(t, ...p) }))), { fill: !!T.filled });
     } else if (s.type === "Text") pg.text(s.text, s.size, t, s.alignH ?? "left");
   };
 
