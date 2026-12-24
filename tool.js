@@ -523,11 +523,12 @@ function linear(o, d) {
   // inline text that would cover an end of the dimension (too wide for it) sits beside the line
   let inline = (d.pos ?? o.textPos) === "inline", t = textAt(inline);
   // Text too wide for the space between the extension lines goes outside, past one end (fit "auto",
-  // or the dimension's own out): just past the arrow, with the dimension line run on under it.
-  // A dimension whose text was moved by hand (to) keeps it there.
+  // or the dimension's own out, which also says which end): just past the arrow, with the dimension
+  // line run on under it. Text that fits stays between, whatever out says, so a dimension made wider
+  // by hand gets its text back. A dimension whose text was moved by hand (to) keeps it there.
   const arrowsIn = d.inside === true || roomInside(o, span);
   let shift = null;
-  const outSide = d.to ? 0 : d.out ?? (o.fit === "auto" && 2 * halfAlong(t, w) > span ? autoSide(w) : 0);
+  const outSide = d.to || 2 * halfAlong(t, w) <= span ? 0 : d.out ?? (o.fit === "auto" ? autoSide(w) : 0);
   if (outSide) {
     const half0 = halfAlong(t, w), past = (arrowsIn ? 1 : Math.max(2 * o.arrow, 1) + 0.5) + half0;
     shift = mulv(w, outSide === 2 ? span / 2 + past : -(span / 2 + past));
