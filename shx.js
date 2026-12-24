@@ -203,6 +203,12 @@ const CHECKED = {
   "83fc2d06ea09881f": 1.4667, // simplex
   "2280abc0bc7b827c": 1.4667, // txt
 };
+// The SHX fonts Dimit recommends: of the 42 in a typical SHX folder, only these draw °, ± and Ø in
+// LightBurn 2.2.02 (the ISO family keeps them at AutoCAD's old numbers 127-129, which LightBurn
+// doesn't use: "Ø8" came out as "8", "¥8" or with a slash; simplex has no °). Checked by drawing
+// "45° ±0.1 Ø8" in each in LightBurn, 2026-12-24. Any other SHX font can still be added and used.
+export const SHX_RECOMMENDED = ["txt", "monotxt"];
+export const shxRecommended = (name) => SHX_RECOMMENDED.includes(String(name ?? "").trim().replace(/\.shx$/i, "").toLowerCase());
 const fonts = new Map(); // name without .shx, lower case -> { font, pitch }
 const keyOf = (name) => String(name ?? "").trim().replace(/\.shx$/i, "").toLowerCase();
 

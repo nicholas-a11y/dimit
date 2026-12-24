@@ -12,7 +12,7 @@ import { samplePartFile } from "./sample-part.js";
 import { packStyle, unpackStyle, codeIn, describeStyle } from "./share.js";
 import { makePdf, printSheet } from "./print.js";
 import { icon } from "./icons.js";
-import { addShx, shxDrawable, shxShape, shxText } from "./shx.js";
+import { addShx, shxDrawable, shxShape, shxText, shxRecommended } from "./shx.js";
 import { renderSteps, STEP_CSS, KEYS } from "./help.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1889,11 +1889,13 @@ function openFontMenu(filtered) {
     const d = document.createElement("div");
     d.id = `fontOpt${i}`; d.setAttribute("role", "option"); d.dataset.f = f;
     const nm = Object.assign(document.createElement("span"), { className: "nm", textContent: f });
+    const rec = shxRecommended(f) ? Object.assign(document.createElement("span"), { className: "rec", textContent: "★" }) : null;
+    if (rec) d.title = "Recommended: LightBurn draws °, ± and Ø correctly in this SHX font";
     // a sample in the font itself; an SHX font can't be shown here
     const smp = Object.assign(document.createElement("span"), { className: "smp", textContent: isShx(f) ? "SHX" : "Ø12.5" });
     if (!isShx(f)) smp.style.fontFamily = `"${f}", Arial, sans-serif`;
     else if (shxDrawable(f)) smp.replaceChildren(shxSample(f));
-    d.append(nm, smp);
+    d.append(...(rec ? [nm, rec, smp] : [nm, smp]));
     return d;
   }) : [Object.assign(document.createElement("div"), { className: "none", textContent: "No font of that name in the list: it's used as typed." })]));
   fontActive = fontShown.findIndex((f) => f.toLowerCase() === fontIn.value.trim().toLowerCase());
@@ -1960,11 +1962,14 @@ function showFontNote() {
   let text = "";
   if (f.includes(",")) text = "A font name can't contain a comma.";
   else if (isShx(f) && shxDrawable(f)) text = `An SHX (single-line) font, drawn here as LightBurn draws it from the SHX Font Path in its settings.`;
+  else if (isShx(f) && shxRecommended(f) && lower(myShx)) text = `An SHX (single-line) font: LightBurn draws it from the SHX Font Path in its settings. This version of the file isn't one Dimit can draw exactly, so it's shown in Arial here.`;
   else if (isShx(f)) text = lower(myShx)
     ? `An SHX (single-line) font: LightBurn draws it from the SHX Font Path in its settings. This one isn't among the fonts Dimit can draw exactly, so it's shown in Arial here; LightBurn's letters are the same height, but may be wider.`
     : `An SHX font: LightBurn needs ${f} in the SHX Font Path in its settings, or it uses its default font. It's shown in Arial here.`;
   else if (f && myFonts?.length && !lower(myFonts)) text = `${f} isn't one of this computer's fonts: LightBurn will use its default font.`;
   else if (f && !lower(COMMON_FONTS)) text = `Not every computer has ${f}: where it's missing, LightBurn uses its default font.`;
+  // other SHX fonts lose °, ± or Ø in LightBurn: say so, but leave the choice
+  if (isShx(f) && !f.includes(",") && !shxRecommended(f)) text += ` LightBurn draws °, ± and Ø wrongly or not at all in most SHX fonts (Ø8 can come out as 8): txt.shx and monotxt.shx are recommended.`;
   note.textContent = text; note.hidden = !text;
 }
 $("fontLoad").addEventListener("click", async () => {
@@ -2007,7 +2012,7 @@ const redrawText = () => { for (const f of [renderDims, renderOverlay, renderShe
 $("shxFiles").addEventListener("change", async (e) => {
   const files = [...e.target.files].filter((x) => isShx(x.name) && !x.name.includes(","));
   e.target.value = "";
-  if (!files.length) return setStatus("No .shx files were picked. Pick the font files in the folder set as SHX Font Path in LightBurn's settings.", true);
+  if (!files.length) return setStatus("No .shx files were picked. Pick the font files in the folder set as SHX Font Path in LightBurn's settings (txt.shx and monotxt.shx are recommended).", true);
   const name = (x) => x.name.replace(/\.shx$/i, "") + ".shx", data = {};
   let drawn = 0;
   for (const x of files) {
@@ -2020,7 +2025,7 @@ $("shxFiles").addEventListener("change", async (e) => {
   try { localStorage.setItem(SHX_KEY, JSON.stringify(myShx)); localStorage.setItem(SHX_DATA_KEY, JSON.stringify(data)); } catch { /* not kept */ }
   fillFonts(); redrawText();
   const n = myShx.length;
-  setStatus(`${n} SHX font${n > 1 ? "s" : ""} added to the Font list, kept for next time${drawn ? `; ${drawn === n ? "all" : drawn} drawn here as LightBurn draws ${drawn === 1 ? "it" : "them"}${drawn < n ? ", the others in Arial" : ""}` : ", shown here in Arial"}. LightBurn draws them only if they're in the SHX Font Path in its settings.`);
+  setStatus(`${n} SHX font${n > 1 ? "s" : ""} added to the Font list, kept for next time${drawn ? `; ${drawn === n ? "all" : drawn} drawn here as LightBurn draws ${drawn === 1 ? "it" : "them"}${drawn < n ? ", the others in Arial" : ""}` : ", shown here in Arial"}. LightBurn draws them only if they're in the SHX Font Path in its settings.${myShx.some(shxRecommended) ? "" : " txt.shx and monotxt.shx are recommended: in most other SHX fonts LightBurn draws °, ± and Ø wrongly or not at all."}`);
   openFontMenu(false); fontIn.focus();
 });
 form.elements.font.addEventListener("input", showFontNote);
