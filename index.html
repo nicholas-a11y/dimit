@@ -106,7 +106,9 @@
   .editRow { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12.5px; }
   .editRow > span { width: 36px; color: #555; }
   .editRow .sizeIn { width: 64px; font: inherit; padding: 1px 4px; -moz-appearance: textfield; }
-  .sizeIn::-webkit-inner-spin-button, .sizeIn::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .sizeIn::-webkit-inner-spin-button, .sizeIn::-webkit-outer-spin-button, #textSize::-webkit-inner-spin-button, #textSize::-webkit-outer-spin-button, #textGap::-webkit-inner-spin-button, #textGap::-webkit-outer-spin-button, #arrow::-webkit-inner-spin-button, #arrow::-webkit-outer-spin-button, #gap::-webkit-inner-spin-button, #gap::-webkit-outer-spin-button, #extend::-webkit-inner-spin-button, #extend::-webkit-outer-spin-button, #extFixed::-webkit-inner-spin-button, #extFixed::-webkit-outer-spin-button, #dimExtend::-webkit-inner-spin-button, #dimExtend::-webkit-outer-spin-button, #centreSize::-webkit-inner-spin-button, #centreSize::-webkit-outer-spin-button, #landing::-webkit-inner-spin-button, #landing::-webkit-outer-spin-button, #offset::-webkit-inner-spin-button, #offset::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  #textSize, #textGap, #arrow, #gap, #extend, #extFixed, #dimExtend, #centreSize, #landing, #offset { -moz-appearance: textfield; }
+  .srow .withUnit .sizeSpin { margin-left: -4px; }
   .sizeSpin { display: inline-flex; flex-direction: column; gap: 1px; }
   .sizeSpin button { width: 18px; height: 11px; padding: 0; border: 1px solid #c8cdd3; border-radius: 3px; background: #f6f7f9; font-size: 7px; line-height: 9px; color: #444; cursor: pointer; }
   .sizeSpin button:hover { background: #e8ebef; }

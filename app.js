@@ -1385,20 +1385,39 @@ editor.addEventListener("click", (e) => {
   renderDims(); renderOverlay(); placeEditor();
 });
 const boxChk = $("editBoxChk");
-// The text size fields' own ▲▼ (and ↑/↓): 10% larger or smaller each time, to two significant
-// figures, from the style's size when the field is empty (a browser's spin button adds 1, too much)
+// The size fields' own ▲▼ (and ↑/↓): the style's lengths and a dimension's text size. 10% larger or
+// smaller each time, to two significant figures (a browser's spin button adds 1: a whole inch in
+// inches). An empty field starts from what it stands for (the style's text size, or an automatic
+// gap or landing); one at 0 goes up to about a tenth of the text size, and back down to 0. In inches
+// the steps land on 64ths, so sizes stay fractions (1/8" up is 9/64", not 0.14).
+const SPIN_LIMITS = { textSize: [0.5, 100], textGap: [0, 50], arrow: [0, 50], gap: [0, 50], extend: [0, 50], extFixed: [0, 100], dimExtend: [0, 50], centreSize: [0, 100], landing: [0, 100], offset: [0, 1000] };
 function spinSize(input, dir) {
-  const U = UNITS[units], v = Number(input.value) > 0 ? Number(input.value) : Number(form.elements.textSize.value) || 1;
-  let n = dir > 0 ? v * 1.1 : v / 1.1;
-  const q = 10 ** (Math.floor(Math.log10(n)) - 1);
-  n = Math.round(n / q) * q;
-  if (dir > 0 ? n <= v : n >= v) n = v + dir * q;
-  n = Math.min(100 / U, Math.max(0.5 / U, n));
+  const U = UNITS[units], t = Number(form.elements.textSize.value) || 1, k = input.name || "textSize";
+  const [lo, hi] = (SPIN_LIMITS[k] ?? [0.5, 100]).map((mm) => mm / U);
+  const inch = units === "in";
+  const sig2 = (n) => {
+    if (inch) return { n: Math.round(n * 64) / 64, q: 1 / 64 };
+    const q = 10 ** (Math.floor(Math.log10(n)) - 1); return { n: Math.round(n / q) * q, q };
+  };
+  // ~10% of the text size: one figure, or the nearest 64th (at least 1/64")
+  const first = inch ? Math.max(1, Math.round(t / 10 * 64)) / 64 : (() => { const q = 10 ** Math.floor(Math.log10(t / 10)); return Math.round(t / 10 / q) * q; })();
+  let v = Number(input.value);
+  if (input.value === "") v = input.classList.contains("sizeIn") ? t : AUTO_LENGTHS.includes(k) ? autoLength(k, { textSize: t * U }) / U : 0;
+  let n;
+  if (v <= 0) n = dir > 0 ? first : 0;
+  else if (dir < 0 && lo === 0 && v <= first * 1.05) n = 0;
+  else {
+    const r = sig2(dir > 0 ? v * 1.1 : v / 1.1);
+    n = r.n;
+    if (dir > 0 ? n <= v : n >= v) n = v + dir * r.q;
+  }
+  n = Math.min(hi, Math.max(lo, n));
   input.value = String(+n.toFixed(6));
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
-for (const input of document.querySelectorAll(".sizeIn")) {
+const SPIN_FIELDS = ".sizeIn, " + Object.keys(SPIN_LIMITS).map((k) => "#" + k).join(", ");
+for (const input of document.querySelectorAll(SPIN_FIELDS)) {
   const spin = document.createElement("span");
   spin.className = "sizeSpin";
   spin.innerHTML = '<button type="button" tabindex="-1" aria-label="10% larger" title="10% larger (↑)">▲</button><button type="button" tabindex="-1" aria-label="10% smaller" title="10% smaller (↓)">▼</button>';
