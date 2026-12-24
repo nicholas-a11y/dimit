@@ -143,7 +143,7 @@ form.addEventListener("input", onFormInput);
 $("stylePanel").addEventListener("input", onFormInput);
 
 // The number format's fields: only those the format uses show. Fractions and feet-inches are for
-// inches; feet-inches always shows ' and ". The model scale is picked from the named scales, or
+// inches; feet-inches always shows ' and ". The measurement scale is picked from the named scales, or
 // typed (Other…).
 const scalePick = $("scalePick");
 scalePick.append(new Option("Full size (1:1)", "1"), ...SCALES.map(([n, v]) => new Option(`${n} 1:${+v.toFixed(1)}`, String(v))), new Option("Other…", "other"));

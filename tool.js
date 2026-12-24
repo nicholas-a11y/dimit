@@ -101,7 +101,7 @@ export const DEFAULTS = {
   layer: 30,        // T1: never cut or engraved unless the user enables it
   textSize: 5,      // mm (font size, as LightBurn's H)
   decimals: 1,
-  scale: 1,         // model scale: the numbers show lengths × scale (1:87.1 shows a 10 mm line as 871 mm)
+  scale: 1,         // measurement scale: the numbers show lengths × scale (1:87.1 shows a 10 mm line as 871 mm)
   numbers: "decimal", // inches only: "decimal", "frac" (3 15/16) or "ftin" (feet and inches, 24'-3 1/2")
   frac: 16,         // fractions and feet-inches: round to 1/frac inch (1 = whole inches)
   mark: "",         // unit mark after the number: "" none, "sym" (" for inches, mm), "word" (in, mm)
