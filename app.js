@@ -2105,13 +2105,12 @@ fillFonts();
 
 // Baseline (a tap of Alt while picking points in line): every dimension from the first point picked,
 // the nearest on the line clicked and each further one a row further out, away from the part.
-// Rows are 2 text heights + 2 mm apart (ISO 129 and ASME ask for 6-10 mm).
 let baseline = false;
 function baselineDims(at) {
   const u = chainDir(), n = [-u[1], u[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1];
   const base = picks[0], along = (q) => dot([q[0] - base[0], q[1] - base[1]], u);
   const others = picks.slice(1).sort((a, b) => Math.abs(along(a)) - Math.abs(along(b)));
-  const f = form.elements, U = UNITS[units], h = (Number(f.textSize.value) || 0) * U, arrow = (Number(f.arrow.value) || 0) * U;
+  const f = form.elements, U = UNITS[units], h = (Number(f.textSize.value) || 0) * U;
   // rows just clear of each other's text: above the line, its gap + height + half a height to spare
   // (ASME Y14.5 asks 6 mm at least, about this for 3 mm text; AutoCAD's default is 1.5 heights);
   // the same for text in the line (1.5 heights alone would be under ASME's minimum)
@@ -2123,9 +2122,7 @@ function baselineDims(at) {
     const off = off0 + s * k * step, m = [(base[0] + q[0]) / 2, (base[1] + q[1]) / 2];
     const line = [m[0] + n[0] * (off - dot([m[0] - base[0], m[1] - base[1]], n)), m[1] + n[1] * (off - dot([m[0] - base[0], m[1] - base[1]], n))];
     const d = { type: mode, p1: base, p2: q, at: mode === "h" ? [m[0], line[1]] : mode === "v" ? [line[0], m[1]] : line };
-    const span = Math.abs(along(q));
-    if (span < 2.5 * arrow && span >= 1.2 * arrow) d.inside = true;
-    return d;
+    return d; // each row has its line to itself: a short one's arrows go outside, as on any dimension
   });
 }
 // Horizontal and Vertical: the level (or upright) line through the first point is tracked, so
