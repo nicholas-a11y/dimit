@@ -2110,7 +2110,7 @@ function baselineDims(at) {
   const u = chainDir(), n = [-u[1], u[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1];
   const base = picks[0], along = (q) => dot([q[0] - base[0], q[1] - base[1]], u);
   const others = picks.slice(1).sort((a, b) => Math.abs(along(a)) - Math.abs(along(b)));
-  const f = form.elements, U = UNITS[units], h = (Number(f.textSize.value) || 0) * U;
+  const f = form.elements, U = UNITS[units], h = (Number(f.textSize.value) || 0) * U, arrow = (Number(f.arrow.value) || 0) * U;
   // rows just clear of each other's text: above the line, its gap + height + half a height to spare
   // (ASME Y14.5 asks 6 mm at least, about this for 3 mm text; AutoCAD's default is 1.5 heights);
   // the same for text in the line (1.5 heights alone would be under ASME's minimum)
@@ -2122,6 +2122,16 @@ function baselineDims(at) {
     const off = off0 + s * k * step, m = [(base[0] + q[0]) / 2, (base[1] + q[1]) / 2];
     const line = [m[0] + n[0] * (off - dot([m[0] - base[0], m[1] - base[1]], n)), m[1] + n[1] * (off - dot([m[0] - base[0], m[1] - base[1]], n))];
     const d = { type: mode, p1: base, p2: q, at: mode === "h" ? [m[0], line[1]] : mode === "v" ? [line[0], m[1]] : line };
+    // Text too wide for its row goes past the base, where no further row's extension line crosses
+    // it (they all stand on the other side), unless points lie on both sides of the base and one is in
+    // the way: then past the far end if that's clear, else the automatic side.
+    const span = Math.abs(along(q)), sg = Math.sign(along(q)) || 1;
+    const w = 0.6 * h * Math.max(...label(d, { decimals: Number(f.decimals.value) || 0, units, scale: Number(f.scale.value) || 1, numbers: f.numbers.value, frac: Number(f.frac.value), mark: f.mark.value }).split("\n").map((l) => l.length));
+    if (f.fit.value === "auto" && w + 1 > span) {
+      const reach = 2 * arrow + 1 + w, later = others.slice(k + 1).map(along);
+      const clear = (from, dir) => !later.some((a) => (a - from) * dir > 0 && (a - from) * dir < reach);
+      if (clear(0, -sg)) d.out = 1; else if (clear(along(q), sg)) d.out = 2;
+    }
     return d; // each row has its line to itself: a short one's arrows go outside, as on any dimension
   });
 }
