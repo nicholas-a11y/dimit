@@ -47,9 +47,9 @@ const PROMPTS = {
   l: ["Click where the arrow points, or hold Alt and click where text alone goes.", "Click where the text goes (hold Shift for steps of 45°)."],
   o: ["Click an outline (one letter, a hole, a part's edge): its width and height are added, along its turn if it's turned (hover a straight edge to measure along that one). To size several together, drag a window round them or Shift+click each, then click."],
 };
-const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line, or click empty space for its angle from horizontal or vertical: the corner is the end you move towards; move out sideways for horizontal, up or down for vertical (where you click picks which angle).", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°)."];
+const ANGLE_LINES = ["Click a line, an arc, or a point (three points: an end, the vertex, the other end).", "Click the second line, or click empty space for its angle from horizontal or vertical: the corner is the end you move towards; move out sideways for horizontal, up or down for vertical (where you click picks which angle). Hold Shift to keep the angle shown while you move further out.", "Click where the arc goes. Its side picks which angle is measured; across the vertex, the angle the long way round (over 180°). Hold Shift to keep the angle shown while you move further out."];
 const ANGLE_POINTS = [ANGLE_LINES[0], "Click the vertex: the corner, or an arc's centre.", "Click the other end.", ANGLE_LINES[2]];
-const ANGLE_ARC = [ANGLE_LINES[0], "Click where the dimension goes: on the arc's side, the arc's angle; on the open side, the rest of the turn."];
+const ANGLE_ARC = [ANGLE_LINES[0], "Click where the dimension goes: on the arc's side, the arc's angle; on the open side, the rest of the turn. Hold Shift to keep the angle shown while you move further out."];
 
 // ---------- form ----------
 
@@ -872,6 +872,21 @@ function angleDim(at, horizontal = false) {
   const d = a?.line ? (b ? { type: "g", l1: a.line, l2: b.line, at } : null) : c ? { type: "g", l1: [b, a], l2: [b, c], at } : null;
   return d && at && opposite(d) ? { ...d, reflex: true } : d;
 }
+// Shift held while placing an angle keeps the one shown when it went down (which angle, which
+// side, the reference axis); the pointer then sets only how far from the vertex the arc sits, and
+// lines it passes over aren't offered as a second line.
+let angleHeld = null; // { d, first, n }: the angle held, for these picks
+const angleHolding = () => shiftHeld && !!angleHeld && angleHeld.first === picks[0] && angleHeld.n === picks.length;
+function holdAngle(d, at) {
+  if (!at || !shiftHeld) { angleHeld = null; return d; }
+  if (!angleHolding()) { angleHeld = d ? { d, first: picks[0], n: picks.length } : null; return d; }
+  const h = angleHeld.d, v = crossing(h.l1, h.l2);
+  if (!v) return d;
+  const ux = h.at[0] - v[0], uy = h.at[1] - v[1], ul = Math.hypot(ux, uy);
+  if (!(ul > 1e-9)) return d;
+  const r = Math.max(Math.hypot(at[0] - v[0], at[1] - v[1]), 1e-3);
+  return { ...h, at: [v[0] + ux / ul * r, v[1] + uy / ul * r] };
+}
 // One line's angle from horizontal or vertical. The vertex is the end of the line nearer the
 // pointer (where the line was clicked, without one); the reference is the axis nearer the direction
 // from the vertex to the pointer (sideways: horizontal; up or down: vertical), never the one the
@@ -900,7 +915,7 @@ function angleFromLevel(a, at) {
   // line starts at the vertex itself
   return { type: "g", l1: [v, other], l2: [[v[0] - s[0], v[1] - s[1]], v], at: at ?? [v[0] + s[0], v[1] + s[1]] };
 }
-const levelNext = () => mode === "g" && picks.length === 1 && !!picks[0].line && !hoverLine;
+const levelNext = () => mode === "g" && picks.length === 1 && !!picks[0].line && (!hoverLine || angleHolding());
 // Is `at` across the vertex from both lines (each on one side of it)? There the angle is the
 // long way round: 270° outside a 90° corner.
 function opposite(d) {
@@ -991,7 +1006,7 @@ function pending() {
   const at = aim();
   if ("hva".includes(mode) && picks.length >= 2) return chainPoint() || inChain() ? null : chainDims(at);
   if ("dr".includes(mode) && picks.length === 1) return circleDim(mode, picks[0].c, picks[0].r, at, swapNext ? { one: true } : {});
-  if (mode === "g") return angleDim(at, levelNext());
+  if (mode === "g") return holdAngle(angleDim(at, levelNext()), at);
   if (mode === "l" && picks.length === 1) return { type: "l", p: picks[0], at: step45(picks[0], at), txt: "Text" };
   if (mode === "l" && !picks.length && altHeld) return { type: "l", at, txt: "Text" };
   return null;
@@ -1074,7 +1089,7 @@ function renderOverlay() {
       dash(a.c, a.a); dash(a.c, a.b); mark(a.c, "#e07b00", 3);
     };
     for (const p of picks) if (p.line) thick(p.line); else if (p.arc) arc(p.arc); else mark(p, "#e07b00", 3);
-    if (hoverLine && picks.length < 2 && !angleByPoints()) thick(hoverLine);
+    if (hoverLine && picks.length < 2 && !angleByPoints() && !(picks.length && angleHolding())) thick(hoverLine);
     if (hoverArc && !picks.length) arc(hoverArc);
     if (angleByPoints()) {
       const v = picks[1] ?? aim(); // the vertex, or where it will be
@@ -1794,9 +1809,9 @@ function click(p) {
         picks.push({ arc: hoverArc });
       } else picks.push(hoverLine ? { line: hoverLine, p } : p);
     } else if (picks[0].line && picks.length === 1) {
-      const line = drawing && nearestLine(drawing, p, tol());
-      if (!line) { // empty space: the first line's angle from horizontal or vertical
-        const d = angleFromLevel(picks[0], p);
+      const line = !angleHolding() && drawing && nearestLine(drawing, p, tol());
+      if (!line) { // empty space (or an angle held with Shift): the first line's angle from horizontal or vertical
+        const d = holdAngle(angleFromLevel(picks[0], p), p);
         if (!d) return setStatus("That line has no length. Click another line.", true);
         axisHold = null;
         picks = [];
@@ -1811,7 +1826,7 @@ function click(p) {
       if (picks.length === 2 && !crossing([picks[1], picks[0]], [picks[1], p])) return setStatus("That point is in line with the others, so there's no angle. Click another point.", true);
       picks.push(p);
     } else {
-      const d = angleDim(p);
+      const d = holdAngle(angleDim(p), p);
       picks = [];
       commit([...dims, d]);
     }
@@ -2449,6 +2464,7 @@ for (const type of ["keydown", "keyup"]) document.addEventListener(type, (e) => 
   if (e.key === "Shift" && shiftHeld !== (type === "keydown")) {
     shiftHeld = type === "keydown";
     if (mode === "o") refreshSnap();
+    else if (mode === "g" && picks.length) { angleHeld = null; renderDims(); renderOverlay(); } // held from now, or let go
     else if ("drl".includes(mode) && picks.length === 1) { // the 45° steps (and the centre ring) show at once
       if (mode === "d") trackCentre(picks[0].c, picks[0].r, hover);
       renderDims(); renderOverlay();
