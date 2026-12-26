@@ -9,6 +9,7 @@ import { LENGTHS, AUTO_LENGTHS } from "../styles.js";
 import { readDrawing } from "../read.js";
 import { exampleFor } from "../examples.js";
 import { TB_DEFAULTS } from "../titleblock.js";
+import { sansFace } from "../sans.js";
 
 export const W = 600, H = 450;
 const FONT = "Arimo"; // the Worker's font: Arial's widths, free to use
@@ -50,6 +51,8 @@ export function cardSvg(style) {
   const part = parts.get(ex.file);
   const U = UNITS[style.units] ?? 1, o = { ...DEFAULTS, ...style, dims: JSON.stringify(ex.dims), tb: JSON.stringify(TB_DEFAULTS) };
   for (const k of [...LENGTHS, ...AUTO_LENGTHS]) if (typeof style[k] === "number") o[k] = style[k] / U;
+  // every text is drawn in Arimo here; Dimit Sans Filled would need its outlines, which the Worker doesn't load
+  if (sansFace(o.font)?.filled) o.font = "Arial";
   let shapes = [];
   try { shapes = makeProject(o).shapes; } catch { /* a style that can't draw: the part alone */ }
   const b = union(part.box, shapes.length ? boxOfShapes(shapes) : null);

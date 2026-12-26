@@ -406,7 +406,10 @@ async function offerStyle(code) {
   $("addStyleOk").textContent = same ? `Use “${same.name}”` : "Add to My styles";
   $("addStyleTry").hidden = !!same;
   $("addStyleDlg").showModal();
-  drawExample($("addStylePreview"), got.style);
+  $("addStylePreview").replaceChildren();
+  // a Dimit Sans Filled style needs its outlines first (they load only when wanted)
+  if (sansFace(got.style.font)?.filled && !sansFilledReady()) await ensureFilled();
+  if (offered?.style === got.style) drawExample($("addStylePreview"), got.style);
 }
 const uniqueName = (name) => {
   if (!allStyles(myStyles).some((s) => s.name === name)) return name;
@@ -1002,7 +1005,7 @@ const examplePart = (file) => { if (!exampleParts.has(file)) exampleParts.set(fi
 function drawExample(pv, st) {
   const ex = exampleFor(st), previewPart = examplePart(ex.file);
   let p;
-  try { p = makeProject({ ...optionsFor(st), dims: JSON.stringify(ex.dims), tb: JSON.stringify(TB_DEFAULTS) }); } catch { return; }
+  try { p = makeProject({ ...optionsFor(st), dims: JSON.stringify(ex.dims), tb: JSON.stringify(TB_DEFAULTS) }); } catch (err) { console.warn("style preview:", err.message); return; }
   pv.replaceChildren();
   const g = el("g", { transform: "scale(1,-1)" }, pv);
   for (const it of previewPart.items) el("path", { d: segPath(it.segs), fill: "none", stroke: colour(0), "stroke-width": 1, "vector-effect": "non-scaling-stroke" }, g);
