@@ -325,7 +325,8 @@ export function decimalText(v, decimals, f = {}) {
 }
 // The model scales offered by name: the prototype length per model length. HO and OO are defined
 // as 3.5 mm and 4 mm to the foot, so their ratios aren't round.
-export const SCALES = [["HO", 304.8 / 3.5], ["N", 160], ["O", 48], ["S", 64], ["OO", 304.8 / 4], ["TT", 120], ["Z", 220], ["G", 22.5]];
+// (UK: OO 4 mm to the foot, N 1:148, O 7 mm to the foot, 2 mm finescale; NZ120 is TT's 1:120, NZ S is S)
+export const SCALES = [["HO", 304.8 / 3.5], ["OO", 304.8 / 4], ["N", 160], ["N UK", 148], ["2mm", 304.8 / 2], ["TT", 120], ["S", 64], ["O", 48], ["O UK", 304.8 / 7], ["Gauge 1", 32], ["G", 22.5], ["Z", 220]];
 
 // A whole number of 1/den: "3 15/16", "1/2", "4" (fractions reduced).
 function fracText(n, den) {
